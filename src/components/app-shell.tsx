@@ -17,6 +17,8 @@ import {
   ReceiptText,
   LogOut,
   Truck,
+  BarChart3,
+  MessageSquare,
 } from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
 
@@ -29,6 +31,8 @@ const nav = [
   { href: "/proveedores", label: "Proveedores", icon: Users },
   { href: "/clientes", label: "Clientes", icon: UserRound },
   { href: "/ventas", label: "Ventas / Facturas", icon: ReceiptText },
+  { href: "/reportes", label: "Reportes", icon: BarChart3 },
+  { href: "/comunicaciones", label: "Comunicaciones", icon: MessageSquare },
   { href: "/bitacora", label: "Bitácora", icon: ClipboardList },
   { href: "/configuracion", label: "Configuración", icon: Settings },
 ];
@@ -44,6 +48,12 @@ function titleFor(path: string) {
   if (path.startsWith("/proveedores")) return "Proveedores";
   if (path.startsWith("/clientes")) return "Clientes";
   if (path.startsWith("/ventas")) return "Ventas / Facturas";
+  if (path.startsWith("/reportes/compras")) return "Reporte de compras";
+  if (path.startsWith("/reportes/inventario")) return "Reporte de inventario";
+  if (path.startsWith("/reportes/ventas")) return "Reporte de ventas";
+  if (path.startsWith("/reportes/proveedores")) return "Reporte de proveedores";
+  if (path.startsWith("/reportes")) return "Reportes";
+  if (path.startsWith("/comunicaciones")) return "Comunicaciones";
   if (path.startsWith("/bitacora")) return "Bitácora";
   if (path.startsWith("/configuracion")) return "Configuración";
   return "AzuraCloud";
@@ -116,9 +126,9 @@ export function AppShell({ children, user }: { children: React.ReactNode; user: 
                 <Search size={16} />
                 <span>Buscar orden, producto...</span>
               </div>
-              <button className="relative rounded-xl border border-slate-200 bg-white p-2.5 text-slate-600 hover:bg-slate-50" aria-label="Notificaciones">
+              <Link href="/comunicaciones" className="relative rounded-xl border border-slate-200 bg-white p-2.5 text-slate-600 hover:bg-slate-50" aria-label="Notificaciones">
                 <Bell size={18} />
-              </button>
+              </Link>
               <div className="hidden items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 sm:flex">
                 <span className="h-2 w-2 rounded-full bg-emerald-500"></span>
                 Sistema activo

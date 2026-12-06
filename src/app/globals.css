@@ -30,3 +30,9 @@ body {
   .th { @apply px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500; }
   .td { @apply px-4 py-3.5 text-sm text-slate-700; }
 }
+@media print {
+  aside, header, .print\:hidden { display: none !important; }
+  main { padding: 0 !important; }
+  body { background: white !important; }
+  .card { box-shadow: none !important; }
+}

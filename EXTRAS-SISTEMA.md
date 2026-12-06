@@ -25,6 +25,9 @@ Este documento describe funcionalidades implementadas adicionalmente a lo mínim
 - **Selección de proveedor con contexto**: la nueva orden muestra oferta, precio, plazo, mínimo y puntaje del proveedor.
 - **Módulo de recepciones**: vista dedicada de órdenes pendientes de recibir/recibidas.
 - **Manejo de errores de negocio**: validaciones de estado, motivo obligatorio en rechazo/cancelación, existencia insuficiente en venta.
+- **Reportes aislados**: reportes independientes de compras, inventario, ventas y proveedores (KPIs, desgloses y detalle) con opción de impresión/guardado en PDF.
+- **Centro de comunicaciones**: vista de alertas operativas (stock bajo, aprobaciones pendientes, confirmaciones pendientes) y actividad reciente.
+- **Historial de datos**: script de carga para simular 3-4 meses de operación (órdenes, recepciones, ventas, movimientos, evaluaciones y eventos).
 
 ## Nota técnica
 - Stack: Next.js 14 (App Router), TypeScript, Tailwind CSS, Prisma, MySQL.
