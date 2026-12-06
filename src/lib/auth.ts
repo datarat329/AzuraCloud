@@ -74,3 +74,37 @@ export async function requireSession() {
 export function hasRole(user: SessionUser, roles: string[]) {
   return roles.includes(user.rol);
 }
+
+export type Permission =
+  | "ordenes.ver"
+  | "ordenes.crear"
+  | "ordenes.aprobar"
+  | "ordenes.confirmar"
+  | "ordenes.recibir"
+  | "ordenes.cancelar"
+  | "ventas.ver"
+  | "ventas.crear"
+  | "inventario.ver"
+  | "productos.ver"
+  | "config.ver"
+  | "usuarios.ver";
+
+const ROLE_PERMS: Record<string, Permission[] | ["*"]> = {
+  "ADMINISTRADOR": ["*"],
+  "GERENTE GENERAL": ["*"],
+  "JEFE DE COMPRAS": ["ordenes.ver","ordenes.crear","ordenes.confirmar","ordenes.recibir","ventas.ver","inventario.ver","productos.ver"],
+  "ALMACENISTA": ["ordenes.ver","ordenes.recibir","inventario.ver","productos.ver","ventas.ver"],
+  "CAJERO": ["ventas.ver","ventas.crear","productos.ver"],
+  "MESERO": ["ventas.ver","ventas.crear","productos.ver"],
+  "COCINA": ["productos.ver"],
+};
+
+export function can(user: SessionUser, perm: Permission) {
+  const perms = ROLE_PERMS[user.rol] || [];
+  if ((perms as string[]).includes("*")) return true;
+  return (perms as string[]).includes(perm);
+}
+
+export function canAny(user: SessionUser, perms: Permission[]) {
+  return perms.some((p) => can(user, p));
+}

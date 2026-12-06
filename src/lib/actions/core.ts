@@ -2,9 +2,16 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
-import { getSession } from "@/lib/auth";
+import { getSession, can } from "@/lib/auth";
+import type { Permission } from "@/lib/auth";
 import { Prisma } from "@prisma/client";
 
+
+async function requirePerm(perm: Permission) {
+  const s = await requireUser();
+  if (!can(s, perm)) throw new Error("No tienes permiso para realizar esta acción");
+  return s;
+}
 async function requireUser() {
   const s = await getSession();
   if (!s) throw new Error("No autenticado");
@@ -117,7 +124,7 @@ export async function createSupplier(formData: FormData) {
 }
 
 export async function createOrder(formData: FormData) {
-  const user = await requireUser();
+  const user = await requirePerm("ordenes.crear");
   const idProveedor = Number(formData.get("id_proveedor"));
   const idProducto = Number(formData.get("id_producto"));
   const cantidad = Number(formData.get("cantidad"));
@@ -170,7 +177,7 @@ export async function createOrder(formData: FormData) {
 }
 
 export async function approveOrder(formData: FormData) {
-  const user = await requireUser();
+  const user = await requirePerm("ordenes.aprobar");
   const id = Number(formData.get("id_orden"));
   const order = await prisma.orden_compra.findUnique({ where: { id_orden: id } });
   if (!order) throw new Error("Orden no encontrada");
@@ -187,7 +194,7 @@ export async function approveOrder(formData: FormData) {
 }
 
 export async function rejectOrder(formData: FormData) {
-  const user = await requireUser();
+  const user = await requirePerm("ordenes.aprobar");
   const id = Number(formData.get("id_orden"));
   const motivo = String(formData.get("motivo") || "").trim();
   if (!motivo) throw new Error("Debe indicar un motivo de rechazo");
@@ -212,7 +219,7 @@ export async function rejectOrder(formData: FormData) {
 }
 
 export async function confirmOrder(formData: FormData) {
-  const user = await requireUser();
+  const user = await requirePerm("ordenes.confirmar");
   const id = Number(formData.get("id_orden"));
   const order = await prisma.orden_compra.findUnique({ where: { id_orden: id } });
   if (!order || order.estado !== "ENVIADA") throw new Error("Solo se pueden confirmar órdenes enviadas");
@@ -224,7 +231,7 @@ export async function confirmOrder(formData: FormData) {
 }
 
 export async function receiveOrder(formData: FormData) {
-  const user = await requireUser();
+  const user = await requirePerm("ordenes.recibir");
   const id = Number(formData.get("id_orden"));
   const cantidades = formData.getAll("cantidad_recibida").map((v) => Number(v));
   const detalleIds = formData.getAll("id_detalle").map((v) => Number(v));
@@ -283,7 +290,7 @@ export async function receiveOrder(formData: FormData) {
 }
 
 export async function cancelOrder(formData: FormData) {
-  const user = await requireUser();
+  const user = await requirePerm("ordenes.cancelar");
   const id = Number(formData.get("id_orden"));
   const motivo = String(formData.get("motivo") || "").trim();
   if (!motivo) throw new Error("Debe indicar un motivo de cancelación");
@@ -308,7 +315,7 @@ export async function cancelOrder(formData: FormData) {
 }
 
 export async function createSale(formData: FormData) {
-  const user = await requireUser();
+  const user = await requirePerm("ventas.crear");
   const idCliente = Number(formData.get("id_cliente"));
   const idProducto = Number(formData.get("id_producto"));
   const cantidad = Number(formData.get("cantidad"));
@@ -353,7 +360,7 @@ export async function createSale(formData: FormData) {
 }
 
 export async function cancelSale(formData: FormData) {
-  const user = await requireUser();
+  const user = await requirePerm("ventas.crear");
   const id = Number(formData.get("id_factura"));
   const motivo = String(formData.get("motivo") || "").trim() || "Cancelación solicitada";
   const fac = await prisma.factura.findUnique({ where: { id_factura: id }, include: { detalle_factura: true } });
@@ -387,4 +394,29 @@ export async function saveConfig(formData: FormData) {
   }
   await logEvent({ userId: user.id, tipoCodigo: "CONFIG_ACTUALIZADA", entidad: "parametro", entidadId: null, accion: "UPDATE", descripcion: "Parámetros de configuración actualizados" });
   revalidatePath("/configuracion");
+}
+
+export async function createUser(formData: FormData) {
+  const admin = await requirePerm("usuarios.ver");
+  const bcrypt = await import("bcryptjs");
+  const username = String(formData.get("username")||"").trim();
+  const nombre = String(formData.get("nombre")||"").trim();
+  const apellido = String(formData.get("apellido")||"").trim();
+  const email = String(formData.get("email")||"").trim() || `sin-correo-${Date.now()}@azuracloud.local`;
+  const password = String(formData.get("password")||"Azura123!");
+  const id_rol = Number(formData.get("id_rol"));
+  const hash = await bcrypt.hash(password, 10);
+  const u = await prisma.usuario.create({ data: { username, nombre, apellido: apellido || nombre, email, contrasena_hash: hash, id_rol, activo: true, intentos_fallidos: 0, bloqueado: false } });
+  await logEvent({ userId: admin.id, tipoCodigo: "CONFIG_ACTUALIZADA", entidad: "usuario", entidadId: u.id_usuario, accion: "INSERT", descripcion: `Usuario creado: ${username}` });
+  revalidatePath("/usuarios");
+}
+
+export async function toggleUser(formData: FormData) {
+  const admin = await requirePerm("usuarios.ver");
+  const id = Number(formData.get("id_usuario"));
+  const u = await prisma.usuario.findUnique({ where: { id_usuario: id } });
+  if (!u) throw new Error("Usuario no encontrado");
+  await prisma.usuario.update({ where: { id_usuario: id }, data: { activo: !u.activo } });
+  await logEvent({ userId: admin.id, tipoCodigo: "CONFIG_ACTUALIZADA", entidad: "usuario", entidadId: id, accion: "UPDATE", descripcion: `Usuario ${u.username} ${!u.activo ? "activado" : "desactivado"}` });
+  revalidatePath("/usuarios");
 }

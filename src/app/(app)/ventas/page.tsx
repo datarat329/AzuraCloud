@@ -1,57 +1,38 @@
 import { prisma } from "@/lib/db";
 import { money, fmtDate, statusTone } from "@/lib/format";
-import { createSale, cancelSale } from "@/lib/actions/core";
+import { cancelSale } from "@/lib/actions/core";
+import { VentaPos } from "./pos";
 
 export const dynamic = "force-dynamic";
 
 export default async function VentasPage() {
-  const [facturas, clientes, productos, almacenes] = await Promise.all([
-    prisma.factura.findMany({ include: { cliente: true, detalle_factura: { include: { producto: true } } }, orderBy: { fecha_emision: "desc" }, take: 50 }),
+  const [facturas, clientes, productos, almacenes, inventario] = await Promise.all([
+    prisma.factura.findMany({ include: { cliente: true, detalle_factura: { include: { producto: true } } }, orderBy: { fecha_emision: "desc" }, take: 20 }),
     prisma.cliente.findMany({ where: { activo: true }, orderBy: { razon_social: "asc" } }),
     prisma.producto.findMany({ where: { activo: true }, orderBy: { nombre: "asc" } }),
     prisma.almacen.findMany({ where: { activo: true }, orderBy: { nombre: "asc" } }),
+    prisma.inventario.findMany(),
   ]);
+
+  const invMap = new Map<number, number>();
+  for (const i of inventario) invMap.set(i.id_producto, (invMap.get(i.id_producto) || 0) + Number(i.existencia));
 
   return (
     <div className="space-y-6">
       <div>
         <p className="text-sm font-medium text-[#1f6feb]">Ventas</p>
         <h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900">Ventas y facturación</h1>
-        <p className="mt-2 text-sm text-slate-500">Registra ventas, descuenta inventario y gestiona anulaciones.</p>
+        <p className="mt-2 text-sm text-slate-500">Punto de venta con selección de cliente/producto por modal, carrito y facturación.</p>
       </div>
 
-      <section className="card p-6">
-        <h2 className="text-base font-semibold text-slate-900">Nueva venta</h2>
-        <form action={createSale} className="mt-4 grid gap-4 md:grid-cols-3">
-          <div>
-            <label className="label">Cliente</label>
-            <select name="id_cliente" className="input" required>
-              <option value="">Seleccionar cliente</option>
-              {clientes.map((c) => <option key={c.id_cliente} value={c.id_cliente}>{c.razon_social}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="label">Producto</label>
-            <select name="id_producto" className="input" required>
-              <option value="">Seleccionar producto</option>
-              {productos.map((p) => <option key={p.id_producto} value={p.id_producto}>{p.codigo} - {p.nombre}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="label">Almacén</label>
-            <select name="id_almacen" className="input">
-              {almacenes.map((a) => <option key={a.id_almacen} value={a.id_almacen}>{a.nombre}</option>)}
-            </select>
-          </div>
-          <div><label className="label">Cantidad</label><input name="cantidad" type="number" min="1" step="0.001" className="input" required /></div>
-          <div><label className="label">Precio unitario (RD$)</label><input name="precio_unitario" type="number" min="0" step="0.01" className="input" required /></div>
-          <div><label className="label">Observaciones</label><input name="observaciones" className="input" /></div>
-          <div className="md:col-span-3 flex justify-end"><button className="btn btn-primary" type="submit">Registrar venta</button></div>
-        </form>
-        <p className="mt-3 text-xs text-slate-500">La venta descuenta existencia automáticamente, genera movimiento de salida y calcula ITBIS (18%).</p>
-      </section>
+      <VentaPos
+        clientes={clientes.map((c) => ({ id: c.id_cliente, nombre: c.razon_social, rnc: c.rnc || "", telefono: c.telefono || "" }))}
+        productos={productos.map((p) => ({ id: p.id_producto, codigo: p.codigo, nombre: p.nombre, precio: Math.round(Number(p.costo_estandar) * 1.35 * 100) / 100, existencia: invMap.get(p.id_producto) || 0 }))}
+        almacenes={almacenes.map((a) => ({ id: a.id_almacen, nombre: a.nombre }))}
+      />
 
-      <div className="card overflow-hidden">
+      <section className="card overflow-hidden">
+        <div className="border-b border-slate-100 px-6 py-4"><h2 className="text-base font-semibold text-slate-900">Facturas recientes</h2></div>
         <div className="overflow-x-auto">
           <table className="min-w-full">
             <thead className="bg-slate-50/70"><tr><th className="th">Factura</th><th className="th">Cliente</th><th className="th">Total</th><th className="th">Estado</th><th className="th">Fecha</th><th className="th">Acción</th></tr></thead>
@@ -78,7 +59,7 @@ export default async function VentasPage() {
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
     </div>
   );
 }

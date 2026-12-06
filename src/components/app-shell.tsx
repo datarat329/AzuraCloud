@@ -19,6 +19,7 @@ import {
   Truck,
   BarChart3,
   MessageSquare,
+  ShieldCheck,
 } from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
 
@@ -34,6 +35,8 @@ const nav = [
   { href: "/reportes", label: "Reportes", icon: BarChart3 },
   { href: "/comunicaciones", label: "Comunicaciones", icon: MessageSquare },
   { href: "/bitacora", label: "Bitácora", icon: ClipboardList },
+  { href: "/usuarios", label: "Usuarios", icon: UserRound },
+  { href: "/roles", label: "Roles y permisos", icon: ShieldCheck },
   { href: "/configuracion", label: "Configuración", icon: Settings },
 ];
 
@@ -54,6 +57,8 @@ function titleFor(path: string) {
   if (path.startsWith("/reportes/proveedores")) return "Reporte de proveedores";
   if (path.startsWith("/reportes")) return "Reportes";
   if (path.startsWith("/comunicaciones")) return "Comunicaciones";
+  if (path.startsWith("/usuarios")) return "Usuarios";
+  if (path.startsWith("/roles")) return "Roles y permisos";
   if (path.startsWith("/bitacora")) return "Bitácora";
   if (path.startsWith("/configuracion")) return "Configuración";
   return "AzuraCloud";

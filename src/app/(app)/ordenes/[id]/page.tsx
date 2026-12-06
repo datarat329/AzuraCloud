@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, CheckCircle2, Clock3, FileText, PackageCheck, Send, XCircle } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Clock3, FileText, PackageCheck, XCircle } from "lucide-react";
 import { prisma } from "@/lib/db";
+import { getSession } from "@/lib/auth";
+import { can } from "@/lib/auth";
 import { money, fmtDate, statusTone } from "@/lib/format";
-import { approveOrder, rejectOrder, confirmOrder, receiveOrder, cancelOrder } from "@/lib/actions/core";
+import { OrderActions } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -11,43 +13,66 @@ const flow = ["PENDIENTE", "ENVIADA", "CONFIRMADA", "PARCIALMENTE_RECIBIDA", "RE
 
 export default async function OrderDetailPage({ params }: { params: { id: string } }) {
   const id = Number(params.id);
-  const order = await prisma.orden_compra.findUnique({
-    where: { id_orden: id },
-    include: {
-      proveedor: true,
-      usuario_orden_compra_id_usuario_creaTousuario: true,
-      usuario_orden_compra_id_usuario_apruebaTousuario: true,
-      detalle_orden: { include: { producto: true } },
-    },
-  });
+  const [order, session] = await Promise.all([
+    prisma.orden_compra.findUnique({
+      where: { id_orden: id },
+      include: {
+        proveedor: true,
+        usuario_orden_compra_id_usuario_creaTousuario: true,
+        usuario_orden_compra_id_usuario_apruebaTousuario: true,
+        detalle_orden: { include: { producto: true } },
+      },
+    }),
+    getSession(),
+  ]);
   if (!order) return notFound();
+  if (!session) return notFound();
+
+  const eventos = await prisma.evento.findMany({
+    where: { entidad: "orden_compra", entidad_id: String(order.id_orden) },
+    include: { usuario: true },
+    orderBy: { fecha_evento: "desc" },
+    take: 20,
+  });
 
   const status = order.estado;
-  const canApprove = status === "PENDIENTE";
-  const canConfirm = status === "ENVIADA";
-  const canReceive = ["ENVIADA", "CONFIRMADA", "PARCIALMENTE_RECIBIDA"].includes(status);
-  const canCancel = !["RECIBIDA", "CANCELADA"].includes(status);
-  const isClosed = ["RECIBIDA", "CANCELADA"].includes(status);
+  const perms = {
+    canApprove: can(session, "ordenes.aprobar"),
+    canConfirm: can(session, "ordenes.confirmar"),
+    canReceive: can(session, "ordenes.recibir"),
+    canCancel: can(session, "ordenes.cancelar"),
+  };
 
   return (
     <div className="space-y-6">
-      <div>
-        <Link href="/ordenes" className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-slate-800"><ArrowLeft size={16} /> Volver a órdenes</Link>
-        <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div>
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div>
+          <Link href="/ordenes" className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-slate-800"><ArrowLeft size={16} /> Volver a órdenes</Link>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
             <p className="text-sm font-medium text-[#1f6feb]">Detalle de orden</p>
-            <h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900">{order.numero_orden}</h1>
-            <p className="mt-2 text-sm text-slate-500">{order.proveedor.razon_social}</p>
+            <span className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-inset ${statusTone(status)}`}>{status}</span>
           </div>
-          <span className={`inline-flex rounded-full px-3 py-1.5 text-sm font-semibold ring-1 ring-inset ${statusTone(status)}`}>{status}</span>
+          <h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900">{order.numero_orden}</h1>
+          <p className="mt-2 text-sm text-slate-500">{order.proveedor.razon_social} · Creada {fmtDate(order.fecha_creacion)}</p>
+        </div>
+        <div className="card p-4 lg:min-w-[420px]">
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-3">Acciones</p>
+          <OrderActions
+            orderId={id}
+            numeroOrden={order.numero_orden}
+            status={status}
+            detalles={order.detalle_orden.map((d) => ({ id_detalle: Number(d.id_detalle), nombre: d.producto.nombre, cantidad: Number(d.cantidad), id_producto: d.id_producto }))}
+            perms={perms}
+          />
+          <p className="mt-3 text-xs text-slate-400">Usuario: {session.nombre} {session.apellido} ({session.rol})</p>
         </div>
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
+      <div className="grid gap-6 xl:grid-cols-[1.7fr_1fr]">
         <div className="space-y-6">
           <section className="card p-6">
             <h2 className="text-base font-semibold text-slate-900">Información general</h2>
-            <dl className="mt-5 grid gap-4 sm:grid-cols-2">
+            <dl className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {[
                 ["Proveedor", order.proveedor.razon_social],
                 ["Monto total", money(Number(order.monto_total))],
@@ -65,84 +90,57 @@ export default async function OrderDetailPage({ params }: { params: { id: string
           </section>
 
           <section className="card p-6">
-            <h2 className="text-base font-semibold text-slate-900">Detalle de productos</h2>
+            <h2 className="text-base font-semibold text-slate-900">Productos de la orden</h2>
             <div className="mt-4 overflow-x-auto">
               <table className="min-w-full">
-                <thead className="bg-slate-50/70"><tr><th className="th">Producto</th><th className="th">Cantidad</th><th className="th">Precio</th><th className="th">Subtotal</th></tr></thead>
+                <thead className="bg-slate-50/70">
+                  <tr>
+                    <th className="th">Producto</th>
+                    <th className="th">Cantidad pedida</th>
+                    <th className="th">Cantidad recibida</th>
+                    <th className="th">Pendiente</th>
+                    <th className="th">Precio</th>
+                    <th className="th">Subtotal</th>
+                  </tr>
+                </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {order.detalle_orden.map((d) => (
-                    <tr key={String(d.id_detalle)}>
-                      <td className="td">{d.producto.nombre}</td>
-                      <td className="td">{Number(d.cantidad)}</td>
-                      <td className="td">{money(Number(d.precio_unitario))}</td>
-                      <td className="td font-medium text-slate-900">{money(Number(d.subtotal))}</td>
-                    </tr>
-                  ))}
+                  {order.detalle_orden.map((d) => {
+                    const pedida = Number(d.cantidad);
+                    const recibida = status === "RECIBIDA" ? pedida : status === "PARCIALMENTE_RECIBIDA" ? null : 0;
+                    const pendiente = recibida === null ? null : Math.max(pedida - recibida, 0);
+                    return (
+                      <tr key={String(d.id_detalle)}>
+                        <td className="td">{d.producto.nombre}</td>
+                        <td className="td">{pedida}</td>
+                        <td className="td">{recibida === null ? <span className="text-amber-700 font-medium">Parcial</span> : recibida}</td>
+                        <td className="td">{pendiente === null ? <span className="text-amber-700">Pendiente</span> : pendiente}</td>
+                        <td className="td">{money(Number(d.precio_unitario))}</td>
+                        <td className="td font-medium text-slate-900">{money(Number(d.subtotal))}</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           </section>
 
-          {canApprove && (
-            <section className="card p-6">
-              <h2 className="text-base font-semibold text-slate-900">Aprobación</h2>
-              <p className="mt-1 text-sm text-slate-500">Aprueba o rechaza la orden. El motivo es obligatorio al rechazar.</p>
-              <div className="mt-5 flex flex-wrap gap-3">
-                <form action={approveOrder}><input type="hidden" name="id_orden" value={id} /><button className="btn btn-primary" type="submit"><Send size={16} /> Aprobar y emitir</button></form>
-              </div>
-              <form action={rejectOrder} className="mt-4 space-y-3">
-                <input type="hidden" name="id_orden" value={id} />
-                <div><label className="label">Motivo de rechazo</label><textarea name="motivo" className="input min-h-[90px]" placeholder="Indique el motivo" required /></div>
-                <button className="btn btn-danger" type="submit"><XCircle size={16} /> Rechazar</button>
-              </form>
-            </section>
-          )}
-
-          {canConfirm && (
-            <section className="card p-6">
-              <h2 className="text-base font-semibold text-slate-900">Confirmación del proveedor</h2>
-              <p className="mt-1 text-sm text-slate-500">Registra la confirmación cuando el proveedor acepte la orden.</p>
-              <form action={confirmOrder} className="mt-4"><input type="hidden" name="id_orden" value={id} /><button className="btn btn-primary" type="submit"><CheckCircle2 size={16} /> Marcar como confirmada</button></form>
-            </section>
-          )}
-
-          {canReceive && (
-            <section className="card p-6">
-              <h2 className="text-base font-semibold text-slate-900">Recepción de mercancía</h2>
-              <p className="mt-1 text-sm text-slate-500">Registra cantidades recibidas y lote. La recepción puede ser parcial o total.</p>
-              <form action={receiveOrder} className="mt-4 space-y-4">
-                <input type="hidden" name="id_orden" value={id} />
-                {order.detalle_orden.map((d) => (
-                  <div key={String(d.id_detalle)} className="grid gap-3 rounded-xl border border-slate-100 bg-slate-50 p-4 md:grid-cols-3">
-                    <div className="md:col-span-3 text-sm font-medium text-slate-900">{d.producto.nombre} <span className="text-slate-500">(pedido: {Number(d.cantidad)})</span></div>
-                    <input type="hidden" name="id_detalle" value={String(d.id_detalle)} />
-                    <div><label className="label">Cantidad recibida</label><input name="cantidad_recibida" type="number" min="0" step="0.001" defaultValue={Number(d.cantidad)} className="input" /></div>
-                    <div><label className="label">Número de lote</label><input name="numero_lote" className="input" defaultValue={`LOT-${order.numero_orden}-${d.id_producto}`} /></div>
+          <section className="card p-6">
+            <h2 className="text-base font-semibold text-slate-900">Historial / timeline</h2>
+            <p className="mt-1 text-sm text-slate-500">Registro de acciones realizadas sobre esta orden.</p>
+            <div className="mt-4 space-y-4">
+              {eventos.map((e) => (
+                <div key={String(e.id_evento)} className="flex items-start gap-3 border-b border-slate-100 pb-3 last:border-0 last:pb-0">
+                  <div className="mt-0.5 h-2.5 w-2.5 rounded-full bg-[#1f6feb]" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm text-slate-900">{e.descripcion}</p>
+                    <p className="mt-0.5 text-xs text-slate-500">{e.usuario?.username || "sistema"} · {fmtDate(e.fecha_evento)}</p>
                   </div>
-                ))}
-                <button className="btn btn-primary" type="submit"><PackageCheck size={16} /> Registrar recepción</button>
-              </form>
-            </section>
-          )}
-
-          {canCancel && (
-            <section className="card p-6">
-              <h2 className="text-base font-semibold text-slate-900">Cancelar orden</h2>
-              <p className="mt-1 text-sm text-slate-500">Cancela la orden y libera la cantidad en tránsito.</p>
-              <form action={cancelOrder} className="mt-4 space-y-3">
-                <input type="hidden" name="id_orden" value={id} />
-                <div><label className="label">Motivo de cancelación</label><textarea name="motivo" className="input min-h-[80px]" placeholder="Indique el motivo" required /></div>
-                <button className="btn btn-danger" type="submit"><XCircle size={16} /> Cancelar orden</button>
-              </form>
-            </section>
-          )}
-
-          {isClosed && (
-            <section className="card p-6">
-              <h2 className="text-base font-semibold text-slate-900">Orden cerrada</h2>
-              <p className="mt-2 text-sm text-slate-600">{status === "RECIBIDA" ? "La orden fue recibida y cerrada correctamente." : `La orden fue cancelada. Motivo: ${order.motivo_rechazo || "No especificado"}.`}</p>
-            </section>
-          )}
+                  <span className="text-xs text-slate-400">{e.accion}</span>
+                </div>
+              ))}
+              {eventos.length === 0 && <p className="text-sm text-slate-500">No hay eventos registrados para esta orden.</p>}
+            </div>
+          </section>
         </div>
 
         <div className="space-y-6">

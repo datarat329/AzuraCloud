@@ -8,10 +8,13 @@ export const dynamic = "force-dynamic";
 type LowStockRow = { id_producto: number; id_almacen: number; producto: string; existencia: number | string; cantidad_en_transito: number | string; punto_reorden: number | string; stock_maximo: number | string };
 
 export default async function Dashboard() {
-  const [lowStock, pending, inTransit, received, recentOrders, salesTotal] = await Promise.all([
+  const [lowStock, lowStockCount, pending, inTransit, received, recentOrders, salesTotal] = await Promise.all([
     prisma.$queryRaw<LowStockRow[]>`SELECT i.id_producto, i.id_almacen, p.nombre as producto, i.existencia, i.cantidad_en_transito, i.punto_reorden, i.stock_maximo
       FROM inventario i JOIN producto p ON p.id_producto=i.id_producto
-      WHERE (i.existencia + i.cantidad_en_transito) <= i.punto_reorden LIMIT 5`,
+      WHERE (i.existencia + i.cantidad_en_transito) <= i.punto_reorden
+      ORDER BY (i.existencia + i.cantidad_en_transito) ASC
+      LIMIT 8`,
+    prisma.$queryRaw<{ total: bigint }[]>`SELECT COUNT(*) as total FROM inventario WHERE (existencia + cantidad_en_transito) <= punto_reorden`,
     prisma.orden_compra.count({ where: { estado: "PENDIENTE" } }),
     prisma.orden_compra.count({ where: { estado: { in: ["ENVIADA", "CONFIRMADA", "PARCIALMENTE_RECIBIDA"] } } }),
     prisma.orden_compra.count({ where: { estado: "RECIBIDA" } }),
@@ -22,9 +25,10 @@ export default async function Dashboard() {
     }),
     prisma.factura.aggregate({ _sum: { total: true }, where: { estado: "PAGADA" } }),
   ]);
+  const lowCount = Number(lowStockCount[0]?.total || 0);
 
   const cards = [
-    { label: "Alertas de reorden", value: String(lowStock.length), note: "Productos bajo punto de reorden", icon: AlertTriangle, tone: "text-amber-600 bg-amber-50" },
+    { label: "Alertas de reorden", value: String(lowCount), note: "Productos bajo punto de reorden", icon: AlertTriangle, tone: "text-amber-600 bg-amber-50" },
     { label: "Pendientes de aprobación", value: String(pending), note: "Órdenes por revisar", icon: Clock3, tone: "text-rose-600 bg-rose-50" },
     { label: "Órdenes en curso", value: String(inTransit), note: "Emitidas o en recepción", icon: ShoppingCart, tone: "text-sky-600 bg-sky-50" },
     { label: "Ventas cobradas", value: money(Number(salesTotal._sum.total || 0)), note: `${received} órdenes recibidas`, icon: DollarSign, tone: "text-emerald-600 bg-emerald-50" },
@@ -131,7 +135,7 @@ export default async function Dashboard() {
                   </div>
                   <div className="mt-3 flex items-center justify-between">
                     <p className="text-xs text-slate-500">Sugerido: {suggested} unidades</p>
-                    <Link href="/ordenes/nueva" className="text-xs font-semibold text-[#1f6feb] hover:text-[#1559c7]">Crear orden</Link>
+                    <Link href={`/ordenes/nueva?producto=${item.id_producto}`} className="text-xs font-semibold text-[#1f6feb] hover:text-[#1559c7]">Generar orden sugerida</Link>
                   </div>
                 </div>
               );

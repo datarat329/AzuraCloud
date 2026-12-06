@@ -2,17 +2,23 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Calculator, CheckCircle2, ShieldCheck } from "lucide-react";
+import { Calculator, CheckCircle2, ShieldCheck, Search } from "lucide-react";
 import { createOrder } from "@/lib/actions/core";
+import { EntityPickerModal } from "@/components/entity-picker-modal";
 
 type Prod = { id: number; nombre: string; codigo: string; existencia: number; transito: number; reorden: number; maximo: number; costo: number };
-type Prov = { id: number; nombre: string; puntaje: number; productos: { id_producto: number; precio: number; plazo: number; min: number }[] };
+type Prov = { id: number; nombre: string; rnc: string; puntaje: number; productos: { id_producto: number; precio: number; plazo: number; min: number }[] };
 
-export function NewOrderForm({ productos, proveedores }: { productos: Prod[]; proveedores: Prov[] }) {
+export function NewOrderForm({ productos, proveedores, initialProductId }: { productos: Prod[]; proveedores: Prov[]; initialProductId?: number }) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const [productId, setProductId] = useState<number>(productos[0]?.id || 0);
-  const product = productos.find((p) => p.id === productId) || productos[0];
+  const [productId, setProductId] = useState<number>(initialProductId && productos.some(p=>p.id===initialProductId) ? initialProductId : (productos[0]?.id || 0));
+  const [providerId, setProviderId] = useState<number>(0);
+  const [openProd, setOpenProd] = useState(false);
+  const [openProv, setOpenProv] = useState(false);
+  const [msg, setMsg] = useState<string>("");
+
+  const product = productos.find((p) => p.id === productId) || null;
   const available = product ? product.existencia + product.transito : 0;
   const suggested = product ? Math.max(product.maximo - available, 0) : 0;
 
@@ -25,23 +31,26 @@ export function NewOrderForm({ productos, proveedores }: { productos: Prod[]; pr
       .sort((a, b) => (b.offers === a.offers ? b.puntaje - a.puntaje : b.offers ? 1 : -1));
   }, [proveedores, productId, product]);
 
-  const [providerId, setProviderId] = useState<number>(proveedorOptions[0]?.id || 0);
-  const selectedProvider = proveedorOptions.find((p) => p.id === providerId) || proveedorOptions[0];
+  const selectedProvider = proveedorOptions.find((p) => p.id === providerId) || null;
   const adjusted = Math.max(suggested, selectedProvider?.min || 0);
-  const [cantidad, setCantidad] = useState<number>(adjusted || 1);
-  const [precio, setPrecio] = useState<number>(selectedProvider?.precio || 0);
-  const [msg, setMsg] = useState<string>("");
+  const [cantidad, setCantidad] = useState<number>(1);
+  const [precio, setPrecio] = useState<number>(0);
 
-  // sync when product/provider changes
-  useMemo(() => {
-    setCantidad(adjusted || 1);
-    setPrecio(selectedProvider?.precio || product?.costo || 0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [productId, providerId]);
+  // when selections change, sync defaults
+  const syncDefaults = (pid: number, provId: number) => {
+    const prod = productos.find((p) => p.id === pid);
+    const avail = prod ? prod.existencia + prod.transito : 0;
+    const sug = prod ? Math.max(prod.maximo - avail, 0) : 0;
+    const prov = proveedores.map((p) => {
+      const pp = p.productos.find((x) => x.id_producto === pid);
+      return { ...p, precio: pp?.precio ?? prod?.costo ?? 0, min: pp?.min ?? 1, offers: !!pp };
+    }).sort((a,b)=>(b.offers===a.offers? b.puntaje-a.puntaje : b.offers?1:-1)).find(p=>p.id===provId) || null;
+    setCantidad(Math.max(sug, prov?.min || 0) || 1);
+    setPrecio(prov?.precio || prod?.costo || 0);
+  };
 
   const total = cantidad * precio;
-  const umbral = 50000;
-  const estado = total > umbral ? "PENDIENTE" : "ENVIADA";
+  const estado = total > 50000 ? "PENDIENTE" : "ENVIADA";
 
   function submit() {
     setMsg("");
@@ -69,15 +78,17 @@ export function NewOrderForm({ productos, proveedores }: { productos: Prod[]; pr
         <div className="mt-5 grid gap-4 md:grid-cols-2">
           <div>
             <label className="label">Producto</label>
-            <select className="input" value={productId} onChange={(e) => setProductId(Number(e.target.value))}>
-              {productos.map((p) => <option key={p.id} value={p.id}>{p.codigo} - {p.nombre}</option>)}
-            </select>
+            <div className="flex gap-2">
+              <input className="input flex-1" readOnly value={product ? `${product.codigo} - ${product.nombre}` : ""} placeholder="Seleccionar producto" />
+              <button type="button" className="btn btn-secondary" onClick={() => setOpenProd(true)}><Search size={16} /> Seleccionar</button>
+            </div>
           </div>
           <div>
             <label className="label">Proveedor</label>
-            <select className="input" value={providerId} onChange={(e) => setProviderId(Number(e.target.value))}>
-              {proveedorOptions.map((p) => <option key={p.id} value={p.id}>{p.nombre} {p.offers ? `(RD$ ${p.precio})` : "(sin oferta)"}</option>)}
-            </select>
+            <div className="flex gap-2">
+              <input className="input flex-1" readOnly value={selectedProvider ? selectedProvider.nombre : ""} placeholder="Seleccionar proveedor" />
+              <button type="button" className="btn btn-secondary" onClick={() => setOpenProv(true)}><Search size={16} /> Seleccionar</button>
+            </div>
           </div>
           <div>
             <label className="label">Cantidad</label>
@@ -134,7 +145,7 @@ export function NewOrderForm({ productos, proveedores }: { productos: Prod[]; pr
 
         <section className="card p-6">
           <h2 className="text-sm font-semibold text-slate-900">Proveedor seleccionado</h2>
-          <p className="mt-3 text-lg font-semibold text-slate-900">{selectedProvider?.nombre || "—"}</p>
+          <p className="mt-3 text-lg font-semibold text-slate-900">{selectedProvider?.nombre || "Sin seleccionar"}</p>
           <p className="mt-1 text-sm text-slate-500">Puntaje evaluación: {selectedProvider?.puntaje?.toFixed(2) || "Sin evaluación"}</p>
           <div className="mt-4 space-y-2 text-sm text-slate-600">
             <p>Precio oferta: RD$ {(selectedProvider?.precio || 0).toLocaleString("es-DO")}</p>
@@ -143,6 +154,37 @@ export function NewOrderForm({ productos, proveedores }: { productos: Prod[]; pr
           </div>
         </section>
       </div>
+
+      <EntityPickerModal
+        open={openProd}
+        title="Seleccionar producto"
+        rows={productos.map((p) => ({ ...p, existenciaLabel: String(p.existencia) }))}
+        columns={[
+          { key: "codigo", label: "Código" },
+          { key: "nombre", label: "Nombre" },
+          { key: "existenciaLabel", label: "Existencia" },
+          { key: "reorden", label: "P. reorden" },
+        ]}
+        searchKeys={["codigo", "nombre"]}
+        onClose={() => setOpenProd(false)}
+        onSelect={(row) => { setProductId(row.id); setProviderId(0); setCantidad(1); setPrecio(0); syncDefaults(row.id, 0); }}
+      />
+
+      <EntityPickerModal
+        open={openProv}
+        title="Seleccionar proveedor"
+        rows={proveedorOptions.map((p) => ({ ...p, precioLabel: `RD$ ${p.precio.toLocaleString("es-DO")}`, puntajeLabel: p.puntaje ? p.puntaje.toFixed(2) : "—", oferta: p.offers ? "Sí" : "No" }))}
+        columns={[
+          { key: "nombre", label: "Proveedor" },
+          { key: "rnc", label: "RNC" },
+          { key: "precioLabel", label: "Precio" },
+          { key: "puntajeLabel", label: "Puntaje" },
+          { key: "oferta", label: "Oferta prod." },
+        ]}
+        searchKeys={["nombre", "rnc"]}
+        onClose={() => setOpenProv(false)}
+        onSelect={(row) => { setProviderId(row.id); syncDefaults(productId, row.id); }}
+      />
     </div>
   );
 }

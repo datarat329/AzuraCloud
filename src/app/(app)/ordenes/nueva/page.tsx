@@ -5,7 +5,7 @@ import { NewOrderForm } from "./form";
 
 export const dynamic = "force-dynamic";
 
-export default async function NewOrderPage() {
+export default async function NewOrderPage({ searchParams }: { searchParams: { producto?: string } }) {
   const [productos, proveedores, inventario] = await Promise.all([
     prisma.producto.findMany({ where: { activo: true }, include: { categoria: true }, orderBy: { nombre: "asc" } }),
     prisma.proveedor.findMany({ where: { activo: true }, include: { proveedor_producto: true, evaluacion: { orderBy: { fecha_evaluacion: "desc" }, take: 1 } }, orderBy: { razon_social: "asc" } }),
@@ -15,6 +15,7 @@ export default async function NewOrderPage() {
   const provData = proveedores.map((p) => ({
     id: p.id_proveedor,
     nombre: p.razon_social,
+    rnc: p.rnc || "",
     puntaje: p.evaluacion[0] ? Number(p.evaluacion[0].puntaje_total) : 0,
     productos: p.proveedor_producto.map((pp) => ({
       id_producto: pp.id_producto,
@@ -41,7 +42,7 @@ export default async function NewOrderPage() {
         <h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900">Nueva orden de compra</h1>
         <p className="mt-2 text-sm text-slate-500">Genera una orden a partir de necesidad de reabastecimiento.</p>
       </div>
-      <NewOrderForm productos={prodData} proveedores={provData} />
+      <NewOrderForm productos={prodData} proveedores={provData} initialProductId={searchParams.producto ? Number(searchParams.producto) : undefined} />
     </div>
   );
 }
