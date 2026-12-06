@@ -1,0 +1,447 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model almacen {
+  id_almacen     Int          @id @default(autoincrement())
+  nombre         String       @db.VarChar(100)
+  ubicacion      String?      @db.VarChar(255)
+  responsable    String?      @db.VarChar(100)
+  activo         Boolean
+  fecha_registro DateTime     @default(now()) @db.DateTime(0)
+  factura        factura[]
+  inventario     inventario[]
+  lote           lote[]
+  movimiento     movimiento[]
+  usuario        usuario[]
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model categoria {
+  id_categoria   Int        @id @default(autoincrement())
+  nombre         String     @unique(map: "nombre") @db.VarChar(80)
+  descripcion    String?    @db.VarChar(255)
+  activo         Boolean
+  fecha_registro DateTime   @default(now()) @db.DateTime(0)
+  producto       producto[]
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model cliente {
+  id_cliente     Int       @id @default(autoincrement())
+  rnc            String?   @unique(map: "rnc") @db.VarChar(20)
+  razon_social   String    @db.VarChar(150)
+  telefono       String?   @db.VarChar(25)
+  email          String?   @db.VarChar(150)
+  direccion      String?   @db.VarChar(255)
+  activo         Boolean
+  fecha_registro DateTime  @default(now()) @db.DateTime(0)
+  factura        factura[]
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model detalle_factura {
+  id_detalle_factura BigInt   @id @default(autoincrement())
+  id_factura         Int
+  id_producto        Int
+  id_lote            Int?
+  cantidad           Decimal  @db.Decimal(12, 3)
+  precio_unitario    Decimal  @db.Decimal(10, 2)
+  subtotal           Decimal  @db.Decimal(12, 2)
+  factura            factura  @relation(fields: [id_factura], references: [id_factura], onDelete: Cascade, map: "fk_detalle_factura_id_factura")
+  lote               lote?    @relation(fields: [id_lote], references: [id_lote], map: "fk_detalle_factura_id_lote")
+  producto           producto @relation(fields: [id_producto], references: [id_producto], map: "fk_detalle_factura_id_producto")
+
+  @@index([id_factura], map: "fk_detalle_factura_id_factura")
+  @@index([id_lote], map: "fk_detalle_factura_id_lote")
+  @@index([id_producto], map: "fk_detalle_factura_id_producto")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model detalle_orden {
+  id_detalle      BigInt       @id @default(autoincrement())
+  id_orden        Int
+  id_producto     Int
+  cantidad        Decimal      @db.Decimal(12, 3)
+  precio_unitario Decimal      @db.Decimal(10, 2)
+  subtotal        Decimal      @db.Decimal(12, 2)
+  orden_compra    orden_compra @relation(fields: [id_orden], references: [id_orden], onDelete: Cascade, map: "fk_detalle_orden_id_orden")
+  producto        producto     @relation(fields: [id_producto], references: [id_producto], map: "fk_detalle_orden_id_producto")
+
+  @@index([id_orden], map: "fk_detalle_orden_id_orden")
+  @@index([id_producto], map: "fk_detalle_orden_id_producto")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model evaluacion {
+  id_evaluacion        Int          @id @default(autoincrement())
+  id_orden             Int
+  id_proveedor         Int
+  puntaje_precio       Decimal      @db.Decimal(6, 2)
+  puntaje_cumplimiento Decimal      @db.Decimal(6, 2)
+  puntaje_tiempo       Decimal      @db.Decimal(6, 2)
+  puntaje_calidad      Decimal      @db.Decimal(6, 2)
+  puntaje_total        Decimal      @db.Decimal(6, 2)
+  fecha_evaluacion     DateTime     @default(now()) @db.DateTime(0)
+  orden_compra         orden_compra @relation(fields: [id_orden], references: [id_orden], onDelete: Cascade, map: "fk_evaluacion_id_orden")
+  proveedor            proveedor    @relation(fields: [id_proveedor], references: [id_proveedor], map: "fk_evaluacion_id_proveedor")
+
+  @@index([id_orden], map: "fk_evaluacion_id_orden")
+  @@index([id_proveedor], map: "fk_evaluacion_id_proveedor")
+  @@index([puntaje_total], map: "idx_eval_puntaje")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model evento {
+  id_evento        BigInt      @id @default(autoincrement())
+  id_usuario       Int?
+  id_tipo_evento   Int
+  entidad          String      @db.VarChar(60)
+  entidad_id       String?     @db.VarChar(40)
+  accion           String      @db.VarChar(30)
+  descripcion      String      @db.VarChar(255)
+  datos_anteriores Json?
+  datos_nuevos     Json?
+  ip_origen        String?     @db.VarChar(45)
+  severidad        String      @db.VarChar(20)
+  fecha_evento     DateTime    @default(now()) @db.DateTime(0)
+  tipo_evento      tipo_evento @relation(fields: [id_tipo_evento], references: [id_tipo_evento], map: "fk_evento_id_tipo_evento")
+  usuario          usuario?    @relation(fields: [id_usuario], references: [id_usuario], map: "fk_evento_id_usuario")
+
+  @@index([id_tipo_evento], map: "fk_evento_id_tipo_evento")
+  @@index([entidad, entidad_id], map: "idx_evt_entidad")
+  @@index([fecha_evento], map: "idx_evt_fecha")
+  @@index([id_usuario, fecha_evento], map: "idx_evt_usuario")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model factura {
+  id_factura        Int               @id @default(autoincrement())
+  numero_factura    String            @unique(map: "numero_factura") @db.VarChar(40)
+  id_orden          Int?
+  id_cliente        Int
+  id_almacen        Int
+  id_usuario        Int?
+  fecha_emision     DateTime          @default(now()) @db.DateTime(0)
+  fecha_vencimiento DateTime?         @db.Date
+  subtotal          Decimal           @db.Decimal(12, 2)
+  impuesto          Decimal           @db.Decimal(12, 2)
+  total             Decimal           @db.Decimal(12, 2)
+  estado            String            @db.VarChar(20)
+  observaciones     String?           @db.VarChar(255)
+  detalle_factura   detalle_factura[]
+  almacen           almacen           @relation(fields: [id_almacen], references: [id_almacen], map: "fk_factura_id_almacen")
+  cliente           cliente           @relation(fields: [id_cliente], references: [id_cliente], map: "fk_factura_id_cliente")
+  orden_compra      orden_compra?     @relation(fields: [id_orden], references: [id_orden], map: "fk_factura_id_orden")
+  usuario           usuario?          @relation(fields: [id_usuario], references: [id_usuario], map: "fk_factura_id_usuario")
+  movimiento        movimiento[]
+
+  @@index([id_almacen], map: "fk_factura_id_almacen")
+  @@index([id_orden], map: "fk_factura_id_orden")
+  @@index([id_usuario], map: "fk_factura_id_usuario")
+  @@index([id_cliente, fecha_emision], map: "idx_fac_cliente")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model inventario {
+  id_producto             Int
+  id_almacen              Int
+  existencia              Decimal  @db.Decimal(12, 3)
+  cantidad_en_transito    Decimal  @db.Decimal(12, 3)
+  punto_reorden           Decimal  @db.Decimal(12, 3)
+  stock_seguridad         Decimal  @db.Decimal(12, 3)
+  stock_maximo            Decimal  @db.Decimal(12, 3)
+  demanda_diaria_promedio Decimal  @db.Decimal(12, 3)
+  fecha_actualizacion     DateTime @default(now()) @db.DateTime(0)
+  almacen                 almacen  @relation(fields: [id_almacen], references: [id_almacen], map: "fk_inventario_id_almacen")
+  producto                producto @relation(fields: [id_producto], references: [id_producto], map: "fk_inventario_id_producto")
+
+  @@id([id_producto, id_almacen])
+  @@index([id_almacen], map: "fk_inventario_id_almacen")
+  @@index([existencia, punto_reorden], map: "idx_inv_stock")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model lote {
+  id_lote             Int               @id @default(autoincrement())
+  id_producto         Int
+  id_almacen          Int
+  numero_lote         String            @unique(map: "numero_lote") @db.VarChar(50)
+  fecha_vencimiento   DateTime?         @db.Date
+  cantidad_disponible Decimal           @db.Decimal(12, 3)
+  estado              String            @db.VarChar(20)
+  id_usuario          Int?
+  fecha_entrada       DateTime          @default(now()) @db.DateTime(0)
+  detalle_factura     detalle_factura[]
+  almacen             almacen           @relation(fields: [id_almacen], references: [id_almacen], map: "fk_lote_id_almacen")
+  producto            producto          @relation(fields: [id_producto], references: [id_producto], map: "fk_lote_id_producto")
+  usuario             usuario?          @relation(fields: [id_usuario], references: [id_usuario], map: "fk_lote_id_usuario")
+  movimiento          movimiento[]
+  perdida             perdida[]
+  produccion          produccion[]
+
+  @@index([id_almacen], map: "fk_lote_id_almacen")
+  @@index([id_producto], map: "fk_lote_id_producto")
+  @@index([id_usuario], map: "fk_lote_id_usuario")
+  @@index([fecha_vencimiento], map: "idx_lote_vencimiento")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model movimiento {
+  id_movimiento                             BigInt        @id @default(autoincrement())
+  id_producto                               Int
+  id_almacen                                Int
+  id_lote                                   Int?
+  id_usuario                                Int?
+  id_orden                                  Int?
+  id_factura                                Int?
+  id_produccion                             Int?
+  id_perdida                                Int?
+  tipo                                      String        @db.VarChar(20)
+  cantidad                                  Decimal       @db.Decimal(12, 3)
+  documento                                 String?       @db.VarChar(50)
+  motivo                                    String?       @db.VarChar(255)
+  observaciones                             String?       @db.VarChar(255)
+  fecha                                     DateTime      @default(now()) @db.DateTime(0)
+  almacen                                   almacen       @relation(fields: [id_almacen], references: [id_almacen], map: "fk_movimiento_id_almacen")
+  factura                                   factura?      @relation(fields: [id_factura], references: [id_factura], map: "fk_movimiento_id_factura")
+  lote                                      lote?         @relation(fields: [id_lote], references: [id_lote], map: "fk_movimiento_id_lote")
+  orden_compra                              orden_compra? @relation(fields: [id_orden], references: [id_orden], map: "fk_movimiento_id_orden")
+  perdida_movimiento_id_perdidaToperdida    perdida?      @relation("movimiento_id_perdidaToperdida", fields: [id_perdida], references: [id_perdida], map: "fk_movimiento_id_perdida")
+  produccion                                produccion?   @relation(fields: [id_produccion], references: [id_produccion], map: "fk_movimiento_id_produccion")
+  producto                                  producto      @relation(fields: [id_producto], references: [id_producto], map: "fk_movimiento_id_producto")
+  usuario                                   usuario?      @relation(fields: [id_usuario], references: [id_usuario], map: "fk_movimiento_id_usuario")
+  perdida_perdida_id_movimientoTomovimiento perdida[]     @relation("perdida_id_movimientoTomovimiento")
+
+  @@index([id_almacen], map: "fk_movimiento_id_almacen")
+  @@index([id_factura], map: "fk_movimiento_id_factura")
+  @@index([id_lote], map: "fk_movimiento_id_lote")
+  @@index([id_orden], map: "fk_movimiento_id_orden")
+  @@index([id_perdida], map: "fk_movimiento_id_perdida")
+  @@index([id_produccion], map: "fk_movimiento_id_produccion")
+  @@index([id_usuario], map: "fk_movimiento_id_usuario")
+  @@index([fecha], map: "idx_mov_fecha")
+  @@index([id_producto, fecha], map: "idx_mov_producto")
+  @@index([tipo], map: "idx_mov_tipo")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model orden_compra {
+  id_orden                                         Int             @id @default(autoincrement())
+  id_proveedor                                     Int
+  id_usuario_crea                                  Int
+  id_usuario_aprueba                               Int?
+  numero_orden                                     String          @unique(map: "numero_orden") @db.VarChar(40)
+  estado                                           String          @db.VarChar(25)
+  monto_total                                      Decimal         @db.Decimal(12, 2)
+  umbral_aplicado                                  Decimal         @db.Decimal(12, 2)
+  motivo_rechazo                                   String?         @db.VarChar(255)
+  fecha_creacion                                   DateTime        @default(now()) @db.DateTime(0)
+  fecha_aprobacion                                 DateTime?       @db.DateTime(0)
+  fecha_envio                                      DateTime?       @db.DateTime(0)
+  observaciones                                    String?         @db.VarChar(255)
+  detalle_orden                                    detalle_orden[]
+  evaluacion                                       evaluacion[]
+  factura                                          factura[]
+  movimiento                                       movimiento[]
+  proveedor                                        proveedor       @relation(fields: [id_proveedor], references: [id_proveedor], map: "fk_orden_compra_id_proveedor")
+  usuario_orden_compra_id_usuario_apruebaTousuario usuario?        @relation("orden_compra_id_usuario_apruebaTousuario", fields: [id_usuario_aprueba], references: [id_usuario], map: "fk_orden_compra_id_usuario_aprueba")
+  usuario_orden_compra_id_usuario_creaTousuario    usuario         @relation("orden_compra_id_usuario_creaTousuario", fields: [id_usuario_crea], references: [id_usuario], map: "fk_orden_compra_id_usuario_crea")
+
+  @@index([id_usuario_aprueba], map: "fk_orden_compra_id_usuario_aprueba")
+  @@index([id_usuario_crea], map: "fk_orden_compra_id_usuario_crea")
+  @@index([estado], map: "idx_oc_estado")
+  @@index([id_proveedor], map: "idx_oc_proveedor")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model parametro {
+  id_parametro        Int      @id @default(autoincrement())
+  nombre              String   @unique(map: "nombre") @db.VarChar(80)
+  descripcion         String?  @db.VarChar(255)
+  valor               String   @db.VarChar(255)
+  tipo_dato           String   @db.VarChar(20)
+  activo              Boolean
+  id_usuario_modifica Int?
+  fecha_actualizacion DateTime @default(now()) @db.DateTime(0)
+  usuario             usuario? @relation(fields: [id_usuario_modifica], references: [id_usuario], map: "fk_parametro_id_usuario_modifica")
+
+  @@index([id_usuario_modifica], map: "fk_parametro_id_usuario_modifica")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model perdida {
+  id_perdida                                   Int          @id @default(autoincrement())
+  id_lote                                      Int
+  id_movimiento                                BigInt?
+  id_usuario                                   Int?
+  cantidad                                     Decimal      @db.Decimal(12, 3)
+  motivo                                       String       @db.VarChar(255)
+  estado                                       String       @db.VarChar(20)
+  observaciones                                String?      @db.VarChar(255)
+  fecha                                        DateTime     @default(now()) @db.DateTime(0)
+  movimiento_movimiento_id_perdidaToperdida    movimiento[] @relation("movimiento_id_perdidaToperdida")
+  lote                                         lote         @relation(fields: [id_lote], references: [id_lote], map: "fk_perdida_id_lote")
+  movimiento_perdida_id_movimientoTomovimiento movimiento?  @relation("perdida_id_movimientoTomovimiento", fields: [id_movimiento], references: [id_movimiento], map: "fk_perdida_id_movimiento")
+  usuario                                      usuario?     @relation(fields: [id_usuario], references: [id_usuario], map: "fk_perdida_id_usuario")
+
+  @@index([id_lote], map: "fk_perdida_id_lote")
+  @@index([id_movimiento], map: "fk_perdida_id_movimiento")
+  @@index([id_usuario], map: "fk_perdida_id_usuario")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model permiso {
+  id_permiso  Int           @id @default(autoincrement())
+  codigo      String        @unique(map: "codigo") @db.VarChar(80)
+  descripcion String?       @db.VarChar(200)
+  modulo      String        @db.VarChar(50)
+  rol_permiso rol_permiso[]
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model produccion {
+  id_produccion    Int          @id @default(autoincrement())
+  id_lote          Int
+  id_usuario       Int?
+  cantidad         Decimal      @db.Decimal(12, 3)
+  destino          String       @db.VarChar(150)
+  orden_produccion String?      @db.VarChar(40)
+  estado           String       @db.VarChar(20)
+  observaciones    String?      @db.VarChar(255)
+  fecha            DateTime     @default(now()) @db.DateTime(0)
+  movimiento       movimiento[]
+  lote             lote         @relation(fields: [id_lote], references: [id_lote], map: "fk_produccion_id_lote")
+  usuario          usuario?     @relation(fields: [id_usuario], references: [id_usuario], map: "fk_produccion_id_usuario")
+
+  @@index([id_lote], map: "fk_produccion_id_lote")
+  @@index([id_usuario], map: "fk_produccion_id_usuario")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model producto {
+  id_producto        Int                  @id @default(autoincrement())
+  id_categoria       Int
+  codigo             String               @unique(map: "codigo") @db.VarChar(40)
+  nombre             String               @db.VarChar(150)
+  descripcion        String?              @db.VarChar(255)
+  unidad_medida      String               @db.VarChar(30)
+  costo_estandar     Decimal              @db.Decimal(10, 2)
+  es_perecedero      Boolean
+  vida_util_dias     Int?
+  activo             Boolean
+  fecha_registro     DateTime             @default(now()) @db.DateTime(0)
+  detalle_factura    detalle_factura[]
+  detalle_orden      detalle_orden[]
+  inventario         inventario[]
+  lote               lote[]
+  movimiento         movimiento[]
+  categoria          categoria            @relation(fields: [id_categoria], references: [id_categoria], map: "fk_producto_id_categoria")
+  proveedor_producto proveedor_producto[]
+
+  @@index([id_categoria], map: "fk_producto_id_categoria")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model proveedor {
+  id_proveedor       Int                  @id @default(autoincrement())
+  razon_social       String               @db.VarChar(150)
+  rnc                String?              @unique(map: "rnc") @db.VarChar(20)
+  telefono           String?              @db.VarChar(25)
+  email              String?              @db.VarChar(150)
+  direccion          String?              @db.VarChar(255)
+  contacto           String?              @db.VarChar(100)
+  terminos_pago      String?              @db.VarChar(80)
+  activo             Boolean
+  fecha_registro     DateTime             @default(now()) @db.DateTime(0)
+  evaluacion         evaluacion[]
+  orden_compra       orden_compra[]
+  proveedor_producto proveedor_producto[]
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model proveedor_producto {
+  id_proveedor           Int
+  id_producto            Int
+  precio_unitario        Decimal   @db.Decimal(10, 2)
+  tiempo_entrega_dias    Int
+  cantidad_minima_pedido Decimal   @db.Decimal(12, 3)
+  vigencia_desde         DateTime  @db.Date
+  activo                 Boolean
+  producto               producto  @relation(fields: [id_producto], references: [id_producto], onDelete: Cascade, map: "fk_proveedor_producto_id_producto")
+  proveedor              proveedor @relation(fields: [id_proveedor], references: [id_proveedor], onDelete: Cascade, map: "fk_proveedor_producto_id_proveedor")
+
+  @@id([id_proveedor, id_producto])
+  @@index([id_producto], map: "fk_proveedor_producto_id_producto")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model rol {
+  id_rol      Int           @id @default(autoincrement())
+  nombre      String        @unique(map: "nombre") @db.VarChar(50)
+  descripcion String?       @db.VarChar(200)
+  activo      Boolean
+  rol_permiso rol_permiso[]
+  usuario     usuario[]
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model rol_permiso {
+  id_rol     Int
+  id_permiso Int
+  permiso    permiso @relation(fields: [id_permiso], references: [id_permiso], onDelete: Cascade, map: "fk_rol_permiso_id_permiso")
+  rol        rol     @relation(fields: [id_rol], references: [id_rol], onDelete: Cascade, map: "fk_rol_permiso_id_rol")
+
+  @@id([id_rol, id_permiso])
+  @@index([id_permiso], map: "fk_rol_permiso_id_permiso")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model tipo_evento {
+  id_tipo_evento Int      @id @default(autoincrement())
+  codigo         String   @unique(map: "codigo") @db.VarChar(40)
+  descripcion    String   @db.VarChar(180)
+  modulo         String   @db.VarChar(50)
+  evento         evento[]
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model usuario {
+  id_usuario                                            Int            @id @default(autoincrement())
+  id_rol                                                Int
+  id_almacen                                            Int?
+  username                                              String         @unique(map: "username") @db.VarChar(50)
+  nombre                                                String         @db.VarChar(80)
+  apellido                                              String         @db.VarChar(80)
+  email                                                 String         @unique(map: "email") @db.VarChar(150)
+  telefono                                              String?        @db.VarChar(25)
+  contrasena_hash                                       String         @db.VarChar(255)
+  activo                                                Boolean
+  fecha_creacion                                        DateTime       @default(now()) @db.DateTime(0)
+  ultimo_acceso                                         DateTime?      @db.DateTime(0)
+  intentos_fallidos                                     Int            @db.SmallInt
+  bloqueado                                             Boolean
+  token_recuperacion                                    String?        @db.VarChar(100)
+  token_expira                                          DateTime?      @db.DateTime(0)
+  evento                                                evento[]
+  factura                                               factura[]
+  lote                                                  lote[]
+  movimiento                                            movimiento[]
+  orden_compra_orden_compra_id_usuario_apruebaTousuario orden_compra[] @relation("orden_compra_id_usuario_apruebaTousuario")
+  orden_compra_orden_compra_id_usuario_creaTousuario    orden_compra[] @relation("orden_compra_id_usuario_creaTousuario")
+  parametro                                             parametro[]
+  perdida                                               perdida[]
+  produccion                                            produccion[]
+  almacen                                               almacen?       @relation(fields: [id_almacen], references: [id_almacen], map: "fk_usuario_id_almacen")
+  rol                                                   rol            @relation(fields: [id_rol], references: [id_rol], map: "fk_usuario_id_rol")
+
+  @@index([id_almacen], map: "fk_usuario_id_almacen")
+  @@index([id_rol], map: "fk_usuario_id_rol")
+}

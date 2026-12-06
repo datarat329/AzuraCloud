@@ -1,0 +1,390 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { prisma } from "@/lib/db";
+import { getSession } from "@/lib/auth";
+import { Prisma } from "@prisma/client";
+
+async function requireUser() {
+  const s = await getSession();
+  if (!s) throw new Error("No autenticado");
+  return s;
+}
+
+async function logEvent(params: {
+  userId?: number | null;
+  tipoCodigo: string;
+  entidad: string;
+  entidadId?: string | number | null;
+  accion: string;
+  descripcion: string;
+  datosAnteriores?: unknown;
+  datosNuevos?: unknown;
+  severidad?: string;
+}) {
+  const tipo = await prisma.tipo_evento.findUnique({ where: { codigo: params.tipoCodigo } }).catch(() => null);
+  const tipoId = tipo?.id_tipo_evento ?? (await prisma.tipo_evento.findFirst())?.id_tipo_evento;
+  if (!tipoId) return;
+  await prisma.evento.create({
+    data: {
+      id_usuario: params.userId ?? null,
+      id_tipo_evento: tipoId,
+      entidad: params.entidad,
+      entidad_id: params.entidadId != null ? String(params.entidadId) : null,
+      accion: params.accion,
+      descripcion: params.descripcion,
+      datos_anteriores: params.datosAnteriores ? (params.datosAnteriores as Prisma.InputJsonValue) : undefined,
+      datos_nuevos: params.datosNuevos ? (params.datosNuevos as Prisma.InputJsonValue) : undefined,
+      severidad: params.severidad ?? "INFO",
+    },
+  });
+}
+
+function num(v: unknown) {
+  return typeof v === "number" ? v : parseFloat(String(v ?? 0));
+}
+
+export async function createProduct(formData: FormData) {
+  const user = await requireUser();
+  const data = {
+    id_categoria: Number(formData.get("id_categoria")),
+    codigo: String(formData.get("codigo") || "").trim(),
+    nombre: String(formData.get("nombre") || "").trim(),
+    descripcion: String(formData.get("descripcion") || "").trim() || null,
+    unidad_medida: String(formData.get("unidad_medida") || "Unidad").trim(),
+    costo_estandar: new Prisma.Decimal(String(formData.get("costo_estandar") || "0")),
+    es_perecedero: formData.get("es_perecedero") === "on",
+    vida_util_dias: formData.get("vida_util_dias") ? Number(formData.get("vida_util_dias")) : null,
+    activo: true,
+  };
+  const p = await prisma.producto.create({ data });
+  await logEvent({ userId: user.id, tipoCodigo: "PRODUCTO_CREADO", entidad: "producto", entidadId: p.id_producto, accion: "INSERT", descripcion: `Producto creado: ${p.nombre}`, datosNuevos: data });
+  revalidatePath("/productos");
+}
+
+export async function updateProduct(formData: FormData) {
+  const user = await requireUser();
+  const id = Number(formData.get("id_producto"));
+  const before = await prisma.producto.findUnique({ where: { id_producto: id } });
+  const data = {
+    id_categoria: Number(formData.get("id_categoria")),
+    codigo: String(formData.get("codigo") || "").trim(),
+    nombre: String(formData.get("nombre") || "").trim(),
+    descripcion: String(formData.get("descripcion") || "").trim() || null,
+    unidad_medida: String(formData.get("unidad_medida") || "Unidad").trim(),
+    costo_estandar: new Prisma.Decimal(String(formData.get("costo_estandar") || "0")),
+    es_perecedero: formData.get("es_perecedero") === "on",
+    vida_util_dias: formData.get("vida_util_dias") ? Number(formData.get("vida_util_dias")) : null,
+    activo: formData.get("activo") !== "off",
+  };
+  await prisma.producto.update({ where: { id_producto: id }, data });
+  await logEvent({ userId: user.id, tipoCodigo: "PRODUCTO_ACTUALIZADO", entidad: "producto", entidadId: id, accion: "UPDATE", descripcion: `Producto actualizado: ${data.nombre}`, datosAnteriores: before, datosNuevos: data });
+  revalidatePath("/productos");
+}
+
+export async function createClient(formData: FormData) {
+  const user = await requireUser();
+  const c = await prisma.cliente.create({
+    data: {
+      rnc: String(formData.get("rnc") || "").trim() || null,
+      razon_social: String(formData.get("razon_social") || "").trim(),
+      telefono: String(formData.get("telefono") || "").trim() || null,
+      email: String(formData.get("email") || "").trim() || null,
+      direccion: String(formData.get("direccion") || "").trim() || null,
+      activo: true,
+    },
+  });
+  await logEvent({ userId: user.id, tipoCodigo: "CLIENTE_CREADO", entidad: "cliente", entidadId: c.id_cliente, accion: "INSERT", descripcion: `Cliente creado: ${c.razon_social}` });
+  revalidatePath("/clientes");
+}
+
+export async function createSupplier(formData: FormData) {
+  const user = await requireUser();
+  const s = await prisma.proveedor.create({
+    data: {
+      razon_social: String(formData.get("razon_social") || "").trim(),
+      rnc: String(formData.get("rnc") || "").trim() || null,
+      telefono: String(formData.get("telefono") || "").trim() || null,
+      email: String(formData.get("email") || "").trim() || null,
+      direccion: String(formData.get("direccion") || "").trim() || null,
+      contacto: String(formData.get("contacto") || "").trim() || null,
+      terminos_pago: String(formData.get("terminos_pago") || "").trim() || null,
+      activo: true,
+    },
+  });
+  await logEvent({ userId: user.id, tipoCodigo: "PROVEEDOR_CREADO", entidad: "proveedor", entidadId: s.id_proveedor, accion: "INSERT", descripcion: `Proveedor creado: ${s.razon_social}` });
+  revalidatePath("/proveedores");
+}
+
+export async function createOrder(formData: FormData) {
+  const user = await requireUser();
+  const idProveedor = Number(formData.get("id_proveedor"));
+  const idProducto = Number(formData.get("id_producto"));
+  const cantidad = Number(formData.get("cantidad"));
+  const precio = Number(formData.get("precio_unitario"));
+  const umbral = await prisma.parametro.findUnique({ where: { nombre: "umbral_aprobacion_monto" } }).catch(() => null);
+  const umbralValor = umbral ? parseFloat(String(umbral.valor)) : 50000;
+  const monto = cantidad * precio;
+  const estado = monto > umbralValor ? "PENDIENTE" : "ENVIADA";
+  const count = await prisma.orden_compra.count();
+  const numero = `OC-${new Date().getFullYear()}-${String(count + 1).padStart(4, "0")}`;
+
+  const order = await prisma.$transaction(async (tx) => {
+    const oc = await tx.orden_compra.create({
+      data: {
+        id_proveedor: idProveedor,
+        id_usuario_crea: user.id,
+        numero_orden: numero,
+        estado,
+        monto_total: new Prisma.Decimal(monto.toFixed(2)),
+        umbral_aplicado: new Prisma.Decimal(umbralValor.toFixed(2)),
+        fecha_envio: estado === "ENVIADA" ? new Date() : null,
+        observaciones: String(formData.get("observaciones") || "").trim() || null,
+      },
+    });
+    await tx.detalle_orden.create({
+      data: {
+        id_orden: oc.id_orden,
+        id_producto: idProducto,
+        cantidad: new Prisma.Decimal(cantidad),
+        precio_unitario: new Prisma.Decimal(precio),
+        subtotal: new Prisma.Decimal(monto.toFixed(2)),
+      },
+    });
+    // mark in transit
+    const inv = await tx.inventario.findFirst({ where: { id_producto: idProducto } });
+    if (inv) {
+      await tx.inventario.update({
+        where: { id_producto_id_almacen: { id_producto: inv.id_producto, id_almacen: inv.id_almacen } },
+        data: { cantidad_en_transito: { increment: new Prisma.Decimal(cantidad) }, fecha_actualizacion: new Date() },
+      });
+    }
+    return oc;
+  });
+
+  await logEvent({ userId: user.id, tipoCodigo: "ORDEN_CREADA", entidad: "orden_compra", entidadId: order.id_orden, accion: "INSERT", descripcion: `Orden ${numero} creada (${estado}) por monto RD$ ${monto.toFixed(2)}`, datosNuevos: { numero, estado, monto } });
+  revalidatePath("/ordenes");
+  revalidatePath("/inventario");
+  revalidatePath("/");
+  return { ok: true, id: order.id_orden, numero, estado };
+}
+
+export async function approveOrder(formData: FormData) {
+  const user = await requireUser();
+  const id = Number(formData.get("id_orden"));
+  const order = await prisma.orden_compra.findUnique({ where: { id_orden: id } });
+  if (!order) throw new Error("Orden no encontrada");
+  if (order.estado !== "PENDIENTE") throw new Error("Solo se pueden aprobar órdenes pendientes");
+  if (order.id_usuario_crea === user.id) throw new Error("El creador no puede aprobar su propia orden");
+  await prisma.orden_compra.update({
+    where: { id_orden: id },
+    data: { estado: "ENVIADA", id_usuario_aprueba: user.id, fecha_aprobacion: new Date(), fecha_envio: new Date() },
+  });
+  await logEvent({ userId: user.id, tipoCodigo: "ORDEN_APROBADA", entidad: "orden_compra", entidadId: id, accion: "APROBAR", descripcion: `Orden ${order.numero_orden} aprobada y enviada`, datosAnteriores: { estado: order.estado }, datosNuevos: { estado: "ENVIADA" } });
+  revalidatePath(`/ordenes/${id}`);
+  revalidatePath("/ordenes");
+  revalidatePath("/");
+}
+
+export async function rejectOrder(formData: FormData) {
+  const user = await requireUser();
+  const id = Number(formData.get("id_orden"));
+  const motivo = String(formData.get("motivo") || "").trim();
+  if (!motivo) throw new Error("Debe indicar un motivo de rechazo");
+  const order = await prisma.orden_compra.findUnique({ where: { id_orden: id }, include: { detalle_orden: true } });
+  if (!order) throw new Error("Orden no encontrada");
+  if (order.estado !== "PENDIENTE") throw new Error("Solo se pueden rechazar órdenes pendientes");
+  await prisma.$transaction(async (tx) => {
+    await tx.orden_compra.update({ where: { id_orden: id }, data: { estado: "CANCELADA", id_usuario_aprueba: user.id, fecha_aprobacion: new Date(), motivo_rechazo: motivo } });
+    for (const d of order.detalle_orden) {
+      const inv = await tx.inventario.findFirst({ where: { id_producto: d.id_producto } });
+      if (inv) {
+        const newTransit = Math.max(0, num(inv.cantidad_en_transito) - num(d.cantidad));
+        await tx.inventario.update({ where: { id_producto_id_almacen: { id_producto: inv.id_producto, id_almacen: inv.id_almacen } }, data: { cantidad_en_transito: new Prisma.Decimal(newTransit), fecha_actualizacion: new Date() } });
+      }
+    }
+  });
+  await logEvent({ userId: user.id, tipoCodigo: "ORDEN_RECHAZADA", entidad: "orden_compra", entidadId: id, accion: "RECHAZAR", descripcion: `Orden ${order.numero_orden} rechazada: ${motivo}`, datosAnteriores: { estado: order.estado }, datosNuevos: { estado: "CANCELADA", motivo } });
+  revalidatePath(`/ordenes/${id}`);
+  revalidatePath("/ordenes");
+  revalidatePath("/inventario");
+  revalidatePath("/");
+}
+
+export async function confirmOrder(formData: FormData) {
+  const user = await requireUser();
+  const id = Number(formData.get("id_orden"));
+  const order = await prisma.orden_compra.findUnique({ where: { id_orden: id } });
+  if (!order || order.estado !== "ENVIADA") throw new Error("Solo se pueden confirmar órdenes enviadas");
+  await prisma.orden_compra.update({ where: { id_orden: id }, data: { estado: "CONFIRMADA" } });
+  await logEvent({ userId: user.id, tipoCodigo: "ORDEN_CONFIRMADA", entidad: "orden_compra", entidadId: id, accion: "CONFIRMAR", descripcion: `Orden ${order.numero_orden} confirmada por proveedor`, datosAnteriores: { estado: "ENVIADA" }, datosNuevos: { estado: "CONFIRMADA" } });
+  revalidatePath(`/ordenes/${id}`);
+  revalidatePath("/ordenes");
+  revalidatePath("/");
+}
+
+export async function receiveOrder(formData: FormData) {
+  const user = await requireUser();
+  const id = Number(formData.get("id_orden"));
+  const cantidades = formData.getAll("cantidad_recibida").map((v) => Number(v));
+  const detalleIds = formData.getAll("id_detalle").map((v) => Number(v));
+  const lotes = formData.getAll("numero_lote").map((v) => String(v || "").trim());
+
+  const order = await prisma.orden_compra.findUnique({ where: { id_orden: id }, include: { detalle_orden: true } });
+  if (!order) throw new Error("Orden no encontrada");
+  if (!["ENVIADA", "CONFIRMADA", "PARCIALMENTE_RECIBIDA"].includes(order.estado)) throw new Error("Estado no permite recepción");
+
+  await prisma.$transaction(async (tx) => {
+    let allComplete = true;
+    let anyReceived = false;
+    for (let i = 0; i < order.detalle_orden.length; i++) {
+      const d = order.detalle_orden[i];
+      const idx = detalleIds.indexOf(Number(d.id_detalle));
+      const qty = idx >= 0 ? (cantidades[idx] || 0) : 0;
+      if (qty <= 0) { allComplete = false; continue; }
+      anyReceived = true;
+      if (qty < num(d.cantidad)) allComplete = false;
+
+      const inv = await tx.inventario.findFirst({ where: { id_producto: d.id_producto } });
+      const almacenId = inv?.id_almacen ?? 1;
+      // lot
+      const numeroLote = lotes[idx] || `LOT-${order.numero_orden}-${d.id_producto}`;
+      const existingLot = await tx.lote.findUnique({ where: { numero_lote: numeroLote } }).catch(() => null);
+      let loteId: number;
+      if (existingLot) {
+        await tx.lote.update({ where: { id_lote: existingLot.id_lote }, data: { cantidad_disponible: { increment: new Prisma.Decimal(qty) } } });
+        loteId = existingLot.id_lote;
+      } else {
+        const lote = await tx.lote.create({ data: { id_producto: d.id_producto, id_almacen: almacenId, numero_lote: numeroLote, cantidad_disponible: new Prisma.Decimal(qty), estado: "VIGENTE", id_usuario: user.id } });
+        loteId = lote.id_lote;
+      }
+      // inventory
+      if (inv) {
+        const newTransit = Math.max(0, num(inv.cantidad_en_transito) - qty);
+        await tx.inventario.update({ where: { id_producto_id_almacen: { id_producto: inv.id_producto, id_almacen: inv.id_almacen } }, data: { existencia: { increment: new Prisma.Decimal(qty) }, cantidad_en_transito: new Prisma.Decimal(newTransit), fecha_actualizacion: new Date() } });
+      } else {
+        await tx.inventario.create({ data: { id_producto: d.id_producto, id_almacen: almacenId, existencia: new Prisma.Decimal(qty), cantidad_en_transito: new Prisma.Decimal(0), punto_reorden: new Prisma.Decimal(10), stock_seguridad: new Prisma.Decimal(5), stock_maximo: new Prisma.Decimal(100), demanda_diaria_promedio: new Prisma.Decimal(1) } });
+      }
+      // movement
+      await tx.movimiento.create({ data: { id_producto: d.id_producto, id_almacen: almacenId, id_lote: loteId, id_usuario: user.id, id_orden: id, tipo: "ENTRADA", cantidad: new Prisma.Decimal(qty), documento: order.numero_orden, motivo: "Recepción de orden de compra", observaciones: `Lote ${numeroLote}` } });
+    }
+    if (!anyReceived) throw new Error("Debe indicar al menos una cantidad recibida");
+    const newStatus = allComplete ? "RECIBIDA" : "PARCIALMENTE_RECIBIDA";
+    await tx.orden_compra.update({ where: { id_orden: id }, data: { estado: newStatus } });
+  });
+
+  const updated = await prisma.orden_compra.findUnique({ where: { id_orden: id } });
+  await logEvent({ userId: user.id, tipoCodigo: "RECEPCION_MERCANCIA", entidad: "orden_compra", entidadId: id, accion: "RECEPCION", descripcion: `Recepción registrada para ${order.numero_orden}. Estado: ${updated?.estado}`, datosAnteriores: { estado: order.estado }, datosNuevos: { estado: updated?.estado } });
+  revalidatePath(`/ordenes/${id}`);
+  revalidatePath("/ordenes");
+  revalidatePath("/inventario");
+  revalidatePath("/bitacora");
+  revalidatePath("/");
+}
+
+export async function cancelOrder(formData: FormData) {
+  const user = await requireUser();
+  const id = Number(formData.get("id_orden"));
+  const motivo = String(formData.get("motivo") || "").trim();
+  if (!motivo) throw new Error("Debe indicar un motivo de cancelación");
+  const order = await prisma.orden_compra.findUnique({ where: { id_orden: id }, include: { detalle_orden: true } });
+  if (!order) throw new Error("Orden no encontrada");
+  if (["RECIBIDA", "CANCELADA"].includes(order.estado)) throw new Error("La orden no puede cancelarse en su estado actual");
+  await prisma.$transaction(async (tx) => {
+    await tx.orden_compra.update({ where: { id_orden: id }, data: { estado: "CANCELADA", motivo_rechazo: motivo } });
+    for (const d of order.detalle_orden) {
+      const inv = await tx.inventario.findFirst({ where: { id_producto: d.id_producto } });
+      if (inv) {
+        const newTransit = Math.max(0, num(inv.cantidad_en_transito) - num(d.cantidad));
+        await tx.inventario.update({ where: { id_producto_id_almacen: { id_producto: inv.id_producto, id_almacen: inv.id_almacen } }, data: { cantidad_en_transito: new Prisma.Decimal(newTransit), fecha_actualizacion: new Date() } });
+      }
+    }
+  });
+  await logEvent({ userId: user.id, tipoCodigo: "ORDEN_CANCELADA", entidad: "orden_compra", entidadId: id, accion: "CANCELAR", descripcion: `Orden ${order.numero_orden} cancelada: ${motivo}`, datosAnteriores: { estado: order.estado }, datosNuevos: { estado: "CANCELADA", motivo } });
+  revalidatePath(`/ordenes/${id}`);
+  revalidatePath("/ordenes");
+  revalidatePath("/inventario");
+  revalidatePath("/");
+}
+
+export async function createSale(formData: FormData) {
+  const user = await requireUser();
+  const idCliente = Number(formData.get("id_cliente"));
+  const idProducto = Number(formData.get("id_producto"));
+  const cantidad = Number(formData.get("cantidad"));
+  const precio = Number(formData.get("precio_unitario"));
+  const almacenId = Number(formData.get("id_almacen") || 1);
+  const subtotal = cantidad * precio;
+  const impuesto = subtotal * 0.18;
+  const total = subtotal + impuesto;
+
+  const count = await prisma.factura.count();
+  const numero = `FAC-${new Date().getFullYear()}-${String(count + 1).padStart(4, "0")}`;
+
+  const factura = await prisma.$transaction(async (tx) => {
+    // check stock
+    const inv = await tx.inventario.findFirst({ where: { id_producto: idProducto, id_almacen: almacenId } });
+    if (!inv || num(inv.existencia) < cantidad) throw new Error("Existencia insuficiente para realizar la venta");
+    const fac = await tx.factura.create({
+      data: {
+        numero_factura: numero,
+        id_cliente: idCliente,
+        id_almacen: almacenId,
+        id_usuario: user.id,
+        subtotal: new Prisma.Decimal(subtotal.toFixed(2)),
+        impuesto: new Prisma.Decimal(impuesto.toFixed(2)),
+        total: new Prisma.Decimal(total.toFixed(2)),
+        estado: "PAGADA",
+        observaciones: String(formData.get("observaciones") || "").trim() || null,
+      },
+    });
+    await tx.detalle_factura.create({
+      data: { id_factura: fac.id_factura, id_producto: idProducto, cantidad: new Prisma.Decimal(cantidad), precio_unitario: new Prisma.Decimal(precio), subtotal: new Prisma.Decimal(subtotal.toFixed(2)) },
+    });
+    await tx.inventario.update({ where: { id_producto_id_almacen: { id_producto: idProducto, id_almacen: almacenId } }, data: { existencia: { decrement: new Prisma.Decimal(cantidad) }, fecha_actualizacion: new Date() } });
+    await tx.movimiento.create({ data: { id_producto: idProducto, id_almacen: almacenId, id_usuario: user.id, id_factura: fac.id_factura, tipo: "SALIDA", cantidad: new Prisma.Decimal(cantidad), documento: numero, motivo: "Venta / despacho a cliente" } });
+    return fac;
+  });
+
+  await logEvent({ userId: user.id, tipoCodigo: "FACTURA_CREADA", entidad: "factura", entidadId: factura.id_factura, accion: "INSERT", descripcion: `Factura ${numero} creada por RD$ ${total.toFixed(2)}`, datosNuevos: { numero, total, estado: "PAGADA" } });
+  revalidatePath("/ventas");
+  revalidatePath("/inventario");
+  revalidatePath("/");
+}
+
+export async function cancelSale(formData: FormData) {
+  const user = await requireUser();
+  const id = Number(formData.get("id_factura"));
+  const motivo = String(formData.get("motivo") || "").trim() || "Cancelación solicitada";
+  const fac = await prisma.factura.findUnique({ where: { id_factura: id }, include: { detalle_factura: true } });
+  if (!fac) throw new Error("Factura no encontrada");
+  if (fac.estado === "ANULADA") throw new Error("La factura ya está anulada");
+  await prisma.$transaction(async (tx) => {
+    await tx.factura.update({ where: { id_factura: id }, data: { estado: "ANULADA", observaciones: motivo } });
+    for (const d of fac.detalle_factura) {
+      await tx.inventario.updateMany({ where: { id_producto: d.id_producto, id_almacen: fac.id_almacen }, data: { existencia: { increment: d.cantidad }, fecha_actualizacion: new Date() } });
+      await tx.movimiento.create({ data: { id_producto: d.id_producto, id_almacen: fac.id_almacen, id_usuario: user.id, id_factura: id, tipo: "ENTRADA", cantidad: d.cantidad, documento: fac.numero_factura, motivo: `Anulación de factura: ${motivo}` } });
+    }
+  });
+  await logEvent({ userId: user.id, tipoCodigo: "FACTURA_ANULADA", entidad: "factura", entidadId: id, accion: "CANCELAR", descripcion: `Factura ${fac.numero_factura} anulada: ${motivo}`, datosAnteriores: { estado: fac.estado }, datosNuevos: { estado: "ANULADA" } });
+  revalidatePath("/ventas");
+  revalidatePath("/inventario");
+  revalidatePath("/");
+}
+
+export async function saveConfig(formData: FormData) {
+  const user = await requireUser();
+  const entries = [
+    { nombre: "umbral_aprobacion_monto", valor: String(formData.get("umbral_aprobacion_monto") || "50000"), tipo_dato: "NUMERO", descripcion: "Monto a partir del cual la orden requiere aprobación" },
+    { nombre: "dias_alerta_confirmacion", valor: String(formData.get("dias_alerta_confirmacion") || "3"), tipo_dato: "NUMERO", descripcion: "Días sin confirmación antes de alertar seguimiento" },
+  ];
+  for (const e of entries) {
+    await prisma.parametro.upsert({
+      where: { nombre: e.nombre },
+      update: { valor: e.valor, id_usuario_modifica: user.id },
+      create: { nombre: e.nombre, valor: e.valor, tipo_dato: e.tipo_dato, descripcion: e.descripcion, activo: true, id_usuario_modifica: user.id },
+    });
+  }
+  await logEvent({ userId: user.id, tipoCodigo: "CONFIG_ACTUALIZADA", entidad: "parametro", entidadId: null, accion: "UPDATE", descripcion: "Parámetros de configuración actualizados" });
+  revalidatePath("/configuracion");
+}
