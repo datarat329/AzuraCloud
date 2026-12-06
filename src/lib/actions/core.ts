@@ -214,12 +214,24 @@ export async function updateSupplier(formData: FormData) {
 export async function createOrder(formData: FormData) {
   const user = await requirePerm("ordenes.crear");
   const idProveedor = Number(formData.get("id_proveedor"));
-  const idProducto = Number(formData.get("id_producto"));
-  const cantidad = Number(formData.get("cantidad"));
-  const precio = Number(formData.get("precio_unitario"));
+  const itemsRaw = String(formData.get("items") || "").trim();
+  let items: { id_producto: number; cantidad: number; precio_unitario: number }[] = [];
+  if (itemsRaw) {
+    try { items = JSON.parse(itemsRaw); } catch { items = []; }
+  } else {
+    // backward compat (single item)
+    const idProducto = Number(formData.get("id_producto"));
+    const cantidad = Number(formData.get("cantidad"));
+    const precio = Number(formData.get("precio_unitario"));
+    if (idProducto && cantidad > 0) items = [{ id_producto: idProducto, cantidad, precio_unitario: precio }];
+  }
+  items = items.filter((it) => it.id_producto && it.cantidad > 0 && it.precio_unitario >= 0);
+  if (!idProveedor) throw new Error("Selecciona un proveedor");
+  if (items.length === 0) throw new Error("Agrega al menos un producto a la orden");
+
   const umbral = await prisma.parametro.findUnique({ where: { nombre: "umbral_aprobacion_monto" } }).catch(() => null);
   const umbralValor = umbral ? parseFloat(String(umbral.valor)) : 50000;
-  const monto = cantidad * precio;
+  const monto = items.reduce((a, it) => a + it.cantidad * it.precio_unitario, 0);
   const estado = monto > umbralValor ? "PENDIENTE" : "ENVIADA";
   const count = await prisma.orden_compra.count();
   const numero = `OC-${new Date().getFullYear()}-${String(count + 1).padStart(4, "0")}`;
@@ -237,27 +249,29 @@ export async function createOrder(formData: FormData) {
         observaciones: String(formData.get("observaciones") || "").trim() || null,
       },
     });
-    await tx.detalle_orden.create({
-      data: {
-        id_orden: oc.id_orden,
-        id_producto: idProducto,
-        cantidad: new Prisma.Decimal(cantidad),
-        precio_unitario: new Prisma.Decimal(precio),
-        subtotal: new Prisma.Decimal(monto.toFixed(2)),
-      },
-    });
-    // mark in transit
-    const inv = await tx.inventario.findFirst({ where: { id_producto: idProducto } });
-    if (inv) {
-      await tx.inventario.update({
-        where: { id_producto_id_almacen: { id_producto: inv.id_producto, id_almacen: inv.id_almacen } },
-        data: { cantidad_en_transito: { increment: new Prisma.Decimal(cantidad) }, fecha_actualizacion: new Date() },
+    for (const it of items) {
+      const sub = it.cantidad * it.precio_unitario;
+      await tx.detalle_orden.create({
+        data: {
+          id_orden: oc.id_orden,
+          id_producto: it.id_producto,
+          cantidad: new Prisma.Decimal(it.cantidad),
+          precio_unitario: new Prisma.Decimal(it.precio_unitario),
+          subtotal: new Prisma.Decimal(sub.toFixed(2)),
+        },
       });
+      const inv = await tx.inventario.findFirst({ where: { id_producto: it.id_producto } });
+      if (inv) {
+        await tx.inventario.update({
+          where: { id_producto_id_almacen: { id_producto: inv.id_producto, id_almacen: inv.id_almacen } },
+          data: { cantidad_en_transito: { increment: new Prisma.Decimal(it.cantidad) }, fecha_actualizacion: new Date() },
+        });
+      }
     }
     return oc;
   });
 
-  await logEvent({ userId: user.id, tipoCodigo: "ORDEN_CREADA", entidad: "orden_compra", entidadId: order.id_orden, accion: "INSERT", descripcion: `Orden ${numero} creada (${estado}) por monto RD$ ${monto.toFixed(2)}`, datosNuevos: { numero, estado, monto } });
+  await logEvent({ userId: user.id, tipoCodigo: "ORDEN_CREADA", entidad: "orden_compra", entidadId: order.id_orden, accion: "INSERT", descripcion: `Orden ${numero} creada (${estado}) con ${items.length} producto(s) por RD$ ${monto.toFixed(2)}`, datosNuevos: { numero, estado, monto, items: items.length } });
   revalidatePath("/ordenes");
   revalidatePath("/inventario");
   revalidatePath("/");
