@@ -23,21 +23,46 @@ import {
 } from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
 
-const nav = [
-  { href: "/", label: "Panel", icon: LayoutDashboard },
-  { href: "/ordenes", label: "Órdenes de compra", icon: ShoppingCart },
-  { href: "/recepciones", label: "Recepciones", icon: Truck },
-  { href: "/inventario", label: "Inventario", icon: Package },
-  { href: "/productos", label: "Productos", icon: Boxes },
-  { href: "/proveedores", label: "Proveedores", icon: Users },
-  { href: "/clientes", label: "Clientes", icon: UserRound },
-  { href: "/ventas", label: "Ventas / Facturas", icon: ReceiptText },
-  { href: "/reportes", label: "Reportes", icon: BarChart3 },
-  { href: "/comunicaciones", label: "Comunicaciones", icon: MessageSquare },
-  { href: "/bitacora", label: "Bitácora", icon: ClipboardList },
-  { href: "/usuarios", label: "Usuarios", icon: UserRound },
-  { href: "/roles", label: "Roles y permisos", icon: ShieldCheck },
-  { href: "/configuracion", label: "Configuración", icon: Settings },
+const navGroups = [
+  {
+    label: "General",
+    items: [
+      { href: "/", label: "Panel", icon: LayoutDashboard },
+      { href: "/comunicaciones", label: "Comunicaciones", icon: MessageSquare },
+    ],
+  },
+  {
+    label: "Operación",
+    items: [
+      { href: "/ventas", label: "Ventas / Facturas", icon: ReceiptText },
+      { href: "/clientes", label: "Clientes", icon: UserRound },
+      { href: "/productos", label: "Productos", icon: Boxes },
+    ],
+  },
+  {
+    label: "Compras e inventario",
+    items: [
+      { href: "/ordenes", label: "Órdenes de compra", icon: ShoppingCart },
+      { href: "/recepciones", label: "Recepciones", icon: Truck },
+      { href: "/inventario", label: "Inventario", icon: Package },
+      { href: "/proveedores", label: "Proveedores", icon: Users },
+    ],
+  },
+  {
+    label: "Análisis",
+    items: [
+      { href: "/reportes", label: "Reportes", icon: BarChart3 },
+      { href: "/bitacora", label: "Bitácora", icon: ClipboardList },
+    ],
+  },
+  {
+    label: "Administración",
+    items: [
+      { href: "/usuarios", label: "Usuarios", icon: UserRound },
+      { href: "/roles", label: "Roles y permisos", icon: ShieldCheck },
+      { href: "/configuracion", label: "Configuración", icon: Settings },
+    ],
+  },
 ];
 
 function titleFor(path: string) {
@@ -69,8 +94,8 @@ export function AppShell({ children, user }: { children: React.ReactNode; user: 
   const initials = (user.nombre[0] || "") + (user.apellido[0] || "");
   return (
     <div className="min-h-screen bg-[#f6f8fb] lg:flex">
-      <aside className="hidden w-[270px] shrink-0 bg-[#121b2e] lg:flex lg:flex-col">
-        <div className="flex items-center gap-3 px-6 py-6">
+      <aside className="hidden w-[270px] shrink-0 bg-[#121b2e] lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col">
+        <div className="flex items-center gap-3 px-6 py-5 shrink-0">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#1f6feb] text-white">
             <Package size={20} />
           </div>
@@ -80,27 +105,33 @@ export function AppShell({ children, user }: { children: React.ReactNode; user: 
           </div>
         </div>
 
-        <nav className="flex-1 space-y-1 px-3 py-4 overflow-y-auto">
-          <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">Módulos</p>
-          {nav.map((item) => {
-            const Icon = item.icon;
-            const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
-                  active ? "bg-white/10 text-white" : "text-slate-300 hover:bg-white/5 hover:text-white"
-                }`}
-              >
-                <Icon size={18} />
-                {item.label}
-              </Link>
-            );
-          })}
+        <nav className="flex-1 overflow-y-auto px-3 py-2">
+          {navGroups.map((group) => (
+            <div key={group.label} className="mb-4">
+              <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">{group.label}</p>
+              <div className="space-y-1">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
+                        active ? "bg-white/10 text-white" : "text-slate-300 hover:bg-white/5 hover:text-white"
+                      }`}
+                    >
+                      <Icon size={18} />
+                      {item.label}
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </nav>
 
-        <div className="border-t border-white/10 px-5 py-5">
+        <div className="shrink-0 border-t border-white/10 px-5 py-4">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-700 text-xs font-semibold text-white">
               {initials.toUpperCase()}

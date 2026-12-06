@@ -103,8 +103,8 @@ export function NewOrderForm({ productos, proveedores, initialProductId }: { pro
             <input className="input bg-slate-50 font-semibold" value={`RD$ ${total.toLocaleString("es-DO", { minimumFractionDigits: 2 })}`} readOnly />
           </div>
           <div>
-            <label className="label">Estado inicial (regla)</label>
-            <input className="input bg-slate-50" value={total > 50000 ? "PENDIENTE (supera umbral)" : "ENVIADA (dentro de umbral)"} readOnly />
+            <label className="label">Estado inicial</label>
+            <input className="input bg-slate-50" value={total > 50000 ? "PENDIENTE (supera umbral)" : "ENVIADA"} readOnly />
           </div>
         </div>
 

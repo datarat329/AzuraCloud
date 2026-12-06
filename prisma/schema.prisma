@@ -34,29 +34,44 @@ model categoria {
 
 /// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
 model cliente {
-  id_cliente     Int       @id @default(autoincrement())
-  rnc            String?   @unique(map: "rnc") @db.VarChar(20)
-  razon_social   String    @db.VarChar(150)
-  telefono       String?   @db.VarChar(25)
-  email          String?   @db.VarChar(150)
-  direccion      String?   @db.VarChar(255)
-  activo         Boolean
-  fecha_registro DateTime  @default(now()) @db.DateTime(0)
-  factura        factura[]
+  id_cliente       Int       @id @default(autoincrement())
+  rnc              String?   @unique(map: "rnc") @db.VarChar(20)
+  razon_social     String    @db.VarChar(150)
+  telefono         String?   @db.VarChar(25)
+  email            String?   @db.VarChar(150)
+  direccion        String?   @db.VarChar(255)
+  activo           Boolean
+  fecha_registro   DateTime  @default(now()) @db.DateTime(0)
+  tipo             String    @default("Persona") @db.VarChar(20)
+  cedula           String?   @db.VarChar(30)
+  whatsapp         String?   @db.VarChar(25)
+  ciudad           String?   @db.VarChar(100)
+  sector           String?   @db.VarChar(100)
+  fecha_nacimiento DateTime? @db.Date
+  limite_credito   Decimal   @default(0.00) @db.Decimal(12, 2)
+  balance          Decimal   @default(0.00) @db.Decimal(12, 2)
+  tipo_cliente     String    @default("Regular") @db.VarChar(30)
+  notas            String?   @db.Text
+  factura          factura[]
 }
 
 /// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
 model detalle_factura {
-  id_detalle_factura BigInt   @id @default(autoincrement())
-  id_factura         Int
-  id_producto        Int
-  id_lote            Int?
-  cantidad           Decimal  @db.Decimal(12, 3)
-  precio_unitario    Decimal  @db.Decimal(10, 2)
-  subtotal           Decimal  @db.Decimal(12, 2)
-  factura            factura  @relation(fields: [id_factura], references: [id_factura], onDelete: Cascade, map: "fk_detalle_factura_id_factura")
-  lote               lote?    @relation(fields: [id_lote], references: [id_lote], map: "fk_detalle_factura_id_lote")
-  producto           producto @relation(fields: [id_producto], references: [id_producto], map: "fk_detalle_factura_id_producto")
+  id_detalle_factura   BigInt   @id @default(autoincrement())
+  id_factura           Int
+  id_producto          Int
+  id_lote              Int?
+  cantidad             Decimal  @db.Decimal(12, 3)
+  precio_unitario      Decimal  @db.Decimal(10, 2)
+  subtotal             Decimal  @db.Decimal(12, 2)
+  descuento            Decimal  @default(0.00) @db.Decimal(12, 2)
+  precio_original      Decimal? @db.Decimal(10, 2)
+  precio_modificado    Boolean  @default(false)
+  modificado_por       Int?
+  motivo_cambio_precio String?  @db.VarChar(255)
+  factura              factura  @relation(fields: [id_factura], references: [id_factura], onDelete: Cascade, map: "fk_detalle_factura_id_factura")
+  lote                 lote?    @relation(fields: [id_lote], references: [id_lote], map: "fk_detalle_factura_id_lote")
+  producto             producto @relation(fields: [id_producto], references: [id_producto], map: "fk_detalle_factura_id_producto")
 
   @@index([id_factura], map: "fk_detalle_factura_id_factura")
   @@index([id_lote], map: "fk_detalle_factura_id_lote")
@@ -135,6 +150,14 @@ model factura {
   total             Decimal           @db.Decimal(12, 2)
   estado            String            @db.VarChar(20)
   observaciones     String?           @db.VarChar(255)
+  tipo_comprobante  String            @default("CONSUMIDOR_FINAL") @db.VarChar(40)
+  ncf               String?           @db.VarChar(40)
+  metodo_pago       String            @default("EFECTIVO") @db.VarChar(30)
+  monto_recibido    Decimal?          @db.Decimal(12, 2)
+  cambio            Decimal?          @db.Decimal(12, 2)
+  descuento         Decimal           @default(0.00) @db.Decimal(12, 2)
+  nota_pie          String?           @db.VarChar(255)
+  pago_detalle      Json?
   detalle_factura   detalle_factura[]
   almacen           almacen           @relation(fields: [id_almacen], references: [id_almacen], map: "fk_factura_id_almacen")
   cliente           cliente           @relation(fields: [id_cliente], references: [id_cliente], map: "fk_factura_id_cliente")
@@ -327,43 +350,53 @@ model produccion {
 
 /// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
 model producto {
-  id_producto        Int                  @id @default(autoincrement())
-  id_categoria       Int
-  codigo             String               @unique(map: "codigo") @db.VarChar(40)
-  nombre             String               @db.VarChar(150)
-  descripcion        String?              @db.VarChar(255)
-  unidad_medida      String               @db.VarChar(30)
-  costo_estandar     Decimal              @db.Decimal(10, 2)
-  es_perecedero      Boolean
-  vida_util_dias     Int?
-  activo             Boolean
-  fecha_registro     DateTime             @default(now()) @db.DateTime(0)
-  detalle_factura    detalle_factura[]
-  detalle_orden      detalle_orden[]
-  inventario         inventario[]
-  lote               lote[]
-  movimiento         movimiento[]
-  categoria          categoria            @relation(fields: [id_categoria], references: [id_categoria], map: "fk_producto_id_categoria")
-  proveedor_producto proveedor_producto[]
+  id_producto            Int                  @id @default(autoincrement())
+  id_categoria           Int
+  codigo                 String               @unique(map: "codigo") @db.VarChar(40)
+  nombre                 String               @db.VarChar(150)
+  descripcion            String?              @db.VarChar(255)
+  unidad_medida          String               @db.VarChar(30)
+  costo_estandar         Decimal              @db.Decimal(10, 2)
+  es_perecedero          Boolean
+  vida_util_dias         Int?
+  activo                 Boolean
+  fecha_registro         DateTime             @default(now()) @db.DateTime(0)
+  precio_venta           Decimal?             @db.Decimal(10, 2)
+  codigo_barra           String?              @db.VarChar(60)
+  foto_url               String?              @db.VarChar(500)
+  impuesto_pct           Decimal              @default(18.00) @db.Decimal(5, 2)
+  ubicacion              String?              @db.VarChar(100)
+  id_proveedor_principal Int?
+  detalle_factura        detalle_factura[]
+  detalle_orden          detalle_orden[]
+  inventario             inventario[]
+  lote                   lote[]
+  movimiento             movimiento[]
+  categoria              categoria            @relation(fields: [id_categoria], references: [id_categoria], map: "fk_producto_id_categoria")
+  proveedor_producto     proveedor_producto[]
 
   @@index([id_categoria], map: "fk_producto_id_categoria")
 }
 
 /// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
 model proveedor {
-  id_proveedor       Int                  @id @default(autoincrement())
-  razon_social       String               @db.VarChar(150)
-  rnc                String?              @unique(map: "rnc") @db.VarChar(20)
-  telefono           String?              @db.VarChar(25)
-  email              String?              @db.VarChar(150)
-  direccion          String?              @db.VarChar(255)
-  contacto           String?              @db.VarChar(100)
-  terminos_pago      String?              @db.VarChar(80)
-  activo             Boolean
-  fecha_registro     DateTime             @default(now()) @db.DateTime(0)
-  evaluacion         evaluacion[]
-  orden_compra       orden_compra[]
-  proveedor_producto proveedor_producto[]
+  id_proveedor        Int                  @id @default(autoincrement())
+  razon_social        String               @db.VarChar(150)
+  rnc                 String?              @unique(map: "rnc") @db.VarChar(20)
+  telefono            String?              @db.VarChar(25)
+  email               String?              @db.VarChar(150)
+  direccion           String?              @db.VarChar(255)
+  contacto            String?              @db.VarChar(100)
+  terminos_pago       String?              @db.VarChar(80)
+  activo              Boolean
+  fecha_registro      DateTime             @default(now()) @db.DateTime(0)
+  tiempo_entrega_dias Int?
+  condicion_pago      String?              @db.VarChar(100)
+  balance             Decimal              @default(0.00) @db.Decimal(12, 2)
+  notas               String?              @db.Text
+  evaluacion          evaluacion[]
+  orden_compra        orden_compra[]
+  proveedor_producto  proveedor_producto[]
 }
 
 /// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
@@ -430,6 +463,8 @@ model usuario {
   bloqueado                                             Boolean
   token_recuperacion                                    String?        @db.VarChar(100)
   token_expira                                          DateTime?      @db.DateTime(0)
+  sucursal                                              String?        @db.VarChar(100)
+  foto_url                                              String?        @db.VarChar(500)
   evento                                                evento[]
   factura                                               factura[]
   lote                                                  lote[]
@@ -444,4 +479,13 @@ model usuario {
 
   @@index([id_almacen], map: "fk_usuario_id_almacen")
   @@index([id_rol], map: "fk_usuario_id_rol")
+}
+
+model settings {
+  id_setting  Int      @id @default(autoincrement())
+  clave       String   @unique(map: "clave") @db.VarChar(100)
+  valor       String?  @db.Text
+  tipo        String   @default("string") @db.VarChar(30)
+  descripcion String?  @db.VarChar(255)
+  updated_at  DateTime @default(now()) @db.DateTime(0)
 }

@@ -2,16 +2,18 @@ import { prisma } from "@/lib/db";
 import { money, fmtDate, statusTone } from "@/lib/format";
 import { cancelSale } from "@/lib/actions/core";
 import { VentaPos } from "./pos";
+import { getSetting } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
 
 export default async function VentasPage() {
-  const [facturas, clientes, productos, almacenes, inventario] = await Promise.all([
+  const [facturas, clientes, productos, almacenes, inventario, itbisSetting] = await Promise.all([
     prisma.factura.findMany({ include: { cliente: true, detalle_factura: { include: { producto: true } } }, orderBy: { fecha_emision: "desc" }, take: 20 }),
     prisma.cliente.findMany({ where: { activo: true }, orderBy: { razon_social: "asc" } }),
     prisma.producto.findMany({ where: { activo: true }, orderBy: { nombre: "asc" } }),
     prisma.almacen.findMany({ where: { activo: true }, orderBy: { nombre: "asc" } }),
     prisma.inventario.findMany(),
+    getSetting("factura_itbis_default", "18"),
   ]);
 
   const invMap = new Map<number, number>();
@@ -27,8 +29,9 @@ export default async function VentasPage() {
 
       <VentaPos
         clientes={clientes.map((c) => ({ id: c.id_cliente, nombre: c.razon_social, rnc: c.rnc || "", telefono: c.telefono || "" }))}
-        productos={productos.map((p) => ({ id: p.id_producto, codigo: p.codigo, nombre: p.nombre, precio: Math.round(Number(p.costo_estandar) * 1.35 * 100) / 100, existencia: invMap.get(p.id_producto) || 0 }))}
+        productos={productos.map((p) => ({ id: p.id_producto, codigo: p.codigo, nombre: p.nombre, precio: p.precio_venta != null ? Number(p.precio_venta) : Math.round(Number(p.costo_estandar) * 1.35 * 100) / 100, existencia: invMap.get(p.id_producto) || 0, impuesto: Number(p.impuesto_pct ?? 18) }))}
         almacenes={almacenes.map((a) => ({ id: a.id_almacen, nombre: a.nombre }))}
+        itbisDefault={Number(itbisSetting || 18)}
       />
 
       <section className="card overflow-hidden">
@@ -39,7 +42,7 @@ export default async function VentasPage() {
             <tbody className="divide-y divide-slate-100">
               {facturas.map((f) => (
                 <tr key={f.id_factura} className="hover:bg-slate-50/60">
-                  <td className="td"><p className="font-medium text-slate-900">{f.numero_factura}</p><p className="text-xs text-slate-500">{f.detalle_factura.map((d) => d.producto.nombre).join(", ")}</p></td>
+                  <td className="td"><p className="font-medium text-slate-900">{f.numero_factura}</p><p className="text-xs text-slate-500">{f.ncf || "Sin NCF"} · {f.detalle_factura.map((d) => d.producto.nombre).join(", ")}</p></td>
                   <td className="td">{f.cliente.razon_social}</td>
                   <td className="td font-medium text-slate-900">{money(Number(f.total))}</td>
                   <td className="td"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${statusTone(f.estado)}`}>{f.estado}</span></td>
