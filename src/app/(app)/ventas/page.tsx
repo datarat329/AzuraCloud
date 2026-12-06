@@ -3,17 +3,19 @@ import { money, fmtDate, statusTone } from "@/lib/format";
 import { cancelSale } from "@/lib/actions/core";
 import { VentaPos } from "./pos";
 import { getSetting } from "@/lib/settings";
+import { PrintInvoiceButton } from "./print-invoice";
 
 export const dynamic = "force-dynamic";
 
 export default async function VentasPage() {
-  const [facturas, clientes, productos, almacenes, inventario, itbisSetting] = await Promise.all([
+  const [facturas, clientes, productos, almacenes, inventario, itbisSetting, empresaNombre] = await Promise.all([
     prisma.factura.findMany({ include: { cliente: true, detalle_factura: { include: { producto: true } } }, orderBy: { fecha_emision: "desc" }, take: 20 }),
     prisma.cliente.findMany({ where: { activo: true }, orderBy: { razon_social: "asc" } }),
     prisma.producto.findMany({ where: { activo: true }, orderBy: { nombre: "asc" } }),
     prisma.almacen.findMany({ where: { activo: true }, orderBy: { nombre: "asc" } }),
     prisma.inventario.findMany(),
     getSetting("factura_itbis_default", "18"),
+    getSetting("empresa_nombre", "AzuraCloud"),
   ]);
 
   const invMap = new Map<number, number>();
@@ -43,6 +45,34 @@ export default async function VentasPage() {
               {facturas.map((f) => (
                 <tr key={f.id_factura} className="hover:bg-slate-50/60">
                   <td className="td"><p className="font-medium text-slate-900">{f.numero_factura}</p><p className="text-xs text-slate-500">{f.ncf || "Sin NCF"} · {f.detalle_factura.map((d) => d.producto.nombre).join(", ")}</p></td>
+                  <td className="td">{f.cliente.razon_social}</td>
+                  <td className="td font-medium text-slate-900">{money(Number(f.total))}</td>
+                  <td className="td"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${statusTone(f.estado)}`}>{f.estado}</span></td>
+                  <td className="td text-slate-500">{fmtDate(f.fecha_emision)}</td>
+                  <td className="td">
+                    <div className="flex items-center gap-3">
+                      <PrintInvoiceButton invoice={{
+                        numero: f.numero_factura,
+                        ncf: f.ncf,
+                        cliente: f.cliente.razon_social,
+                        fecha: f.fecha_emision.toLocaleString("es-DO"),
+                        estado: f.estado,
+                        metodo: f.metodo_pago || "-",
+                        subtotal: Number(f.subtotal),
+                        itbis: Number(f.impuesto),
+                        total: Number(f.total),
+                        empresa: empresaNombre,
+                        items: f.detalle_factura.map((d) => ({ nombre: d.producto.nombre, cantidad: Number(d.cantidad), precio: Number(d.precio_unitario), subtotal: Number(d.subtotal) })),
+                      }} />
+                      {f.estado !== "ANULADA" ? (
+                        <form action={cancelSale}>
+                          <input type="hidden" name="id_factura" value={f.id_factura} />
+                          <input type="hidden" name="motivo" value="Anulada por el usuario" />
+                          <button className="text-sm font-medium text-rose-600 hover:text-rose-700" type="submit">Anular</button>
+                        </form>
+                      ) : <span className="text-sm text-slate-400">-</span>}
+                    </div>
+                  </td>
                   <td className="td">{f.cliente.razon_social}</td>
                   <td className="td font-medium text-slate-900">{money(Number(f.total))}</td>
                   <td className="td"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${statusTone(f.estado)}`}>{f.estado}</span></td>

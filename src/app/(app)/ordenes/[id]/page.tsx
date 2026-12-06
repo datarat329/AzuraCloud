@@ -6,6 +6,8 @@ import { getSession } from "@/lib/auth";
 import { can } from "@/lib/auth";
 import { money, fmtDate, statusTone } from "@/lib/format";
 import { OrderActions } from "./actions";
+import { PrintOrderButton, PrintReceptionButton } from "./print-actions";
+import { getSetting } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +15,7 @@ const flow = ["PENDIENTE", "ENVIADA", "CONFIRMADA", "PARCIALMENTE_RECIBIDA", "RE
 
 export default async function OrderDetailPage({ params }: { params: { id: string } }) {
   const id = Number(params.id);
-  const [order, session] = await Promise.all([
+  const [order, session, empresaNombre] = await Promise.all([
     prisma.orden_compra.findUnique({
       where: { id_orden: id },
       include: {
@@ -24,6 +26,7 @@ export default async function OrderDetailPage({ params }: { params: { id: string
       },
     }),
     getSession(),
+    getSetting("empresa_nombre", "AzuraCloud"),
   ]);
   if (!order) return notFound();
   if (!session) return notFound();
@@ -64,12 +67,42 @@ export default async function OrderDetailPage({ params }: { params: { id: string
             detalles={order.detalle_orden.map((d) => ({ id_detalle: Number(d.id_detalle), nombre: d.producto.nombre, cantidad: Number(d.cantidad), id_producto: d.id_producto }))}
             perms={perms}
           />
+          <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
+            <PrintOrderButton order={{
+              numero: order.numero_orden,
+              fecha: order.fecha_creacion.toLocaleString("es-DO"),
+              proveedor: order.proveedor.razon_social,
+              rnc: order.proveedor.rnc,
+              contacto: order.proveedor.contacto,
+              estado: order.estado,
+              total: Number(order.monto_total),
+              creadoPor: order.usuario_orden_compra_id_usuario_creaTousuario.username,
+              aprobadoPor: order.usuario_orden_compra_id_usuario_apruebaTousuario?.username ?? null,
+              empresa: empresaNombre,
+              lineas: order.detalle_orden.map((d) => ({ producto: d.producto.nombre, cantidad: Number(d.cantidad), precio: Number(d.precio_unitario), subtotal: Number(d.subtotal) })),
+            }} />
+            {(["CONFIRMADA","PARCIALMENTE_RECIBIDA","RECIBIDA","ENVIADA"].includes(status)) && (
+              <PrintReceptionButton order={{
+                numero: order.numero_orden,
+                fecha: order.fecha_creacion.toLocaleString("es-DO"),
+                proveedor: order.proveedor.razon_social,
+                rnc: order.proveedor.rnc,
+                contacto: order.proveedor.contacto,
+                estado: order.estado,
+                total: Number(order.monto_total),
+                creadoPor: order.usuario_orden_compra_id_usuario_creaTousuario.username,
+                aprobadoPor: order.usuario_orden_compra_id_usuario_apruebaTousuario?.username ?? null,
+                empresa: empresaNombre,
+                lineas: order.detalle_orden.map((d) => ({ producto: d.producto.nombre, cantidad: Number(d.cantidad), precio: Number(d.precio_unitario), subtotal: Number(d.subtotal) })),
+              }} />
+            )}
+          </div>
           <p className="mt-3 text-xs text-slate-400">Usuario: {session.nombre} {session.apellido} ({session.rol})</p>
         </div>
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-[1.7fr_1fr]">
-        <div className="space-y-6">
+      <div className="grid gap-3 xl:grid-cols-[1.7fr_1fr]">
+        <div className="space-y-3">
           <section className="card p-6">
             <h2 className="text-base font-semibold text-slate-900">Información general</h2>
             <dl className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -125,7 +158,7 @@ export default async function OrderDetailPage({ params }: { params: { id: string
           </section>
 
           <section className="card p-6">
-            <h2 className="text-base font-semibold text-slate-900">Historial / timeline</h2>
+            <h2 className="text-base font-semibold text-slate-900">Historial</h2>
             <p className="mt-1 text-sm text-slate-500">Registro de acciones realizadas sobre esta orden.</p>
             <div className="mt-4 space-y-4">
               {eventos.map((e) => (

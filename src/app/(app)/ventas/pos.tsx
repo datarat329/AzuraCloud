@@ -243,7 +243,7 @@ export function VentaPos({ clientes, productos, almacenes, itbisDefault = 18 }: 
           <button className="btn btn-secondary" onClick={() => doSubmit(true)} disabled={pending || lines.length === 0}>Guardar como cotización</button>
           <button className="btn btn-secondary" onClick={() => { setLines([]); setMsg(null); }}>Limpiar</button>
         </div>
-        <p className="mt-3 text-xs text-slate-500">Al facturar se descuenta inventario, se genera NCF/secuencia y se registra la venta. Las cotizaciones no afectan inventario.</p>
+        {/* <p className="mt-3 text-xs text-slate-500">Al facturar se descuenta inventario, se genera NCF/secuencia y se registra la venta. Las cotizaciones no afectan inventario.</p> */}
       </section>
 
       <EntityPickerModal
