@@ -93,6 +93,7 @@ export async function adjustStock(formData: FormData) {
 }
 export async function createProduct(formData: FormData) {
   const user = await requirePerm("productos.editar");
+  const idProveedorPrincipalRaw = Number(formData.get("id_proveedor_principal") || 0);
   const data = {
     id_categoria: Number(formData.get("id_categoria")),
     codigo: String(formData.get("codigo") || "").trim(),
@@ -108,6 +109,7 @@ export async function createProduct(formData: FormData) {
     es_perecedero: formData.get("es_perecedero") === "on",
     vida_util_dias: formData.get("vida_util_dias") ? Number(formData.get("vida_util_dias")) : null,
     activo: formData.get("activo") !== "off" && formData.get("activo") !== "false",
+    id_proveedor_principal: idProveedorPrincipalRaw > 0 ? idProveedorPrincipalRaw : null,
   };
   const puntoReorden = Math.max(0, num(formData.get("punto_reorden")));
   const stockSeguridad = Math.max(0, num(formData.get("stock_seguridad")));
@@ -147,6 +149,7 @@ export async function updateProduct(formData: FormData) {
   const id = Number(formData.get("id_producto"));
   const before = await prisma.producto.findUnique({ where: { id_producto: id }, include: { inventario: true } });
   if (!before) throw new Error("Producto no encontrado");
+  const idProveedorPrincipalRaw = Number(formData.get("id_proveedor_principal") || 0);
   const data = {
     id_categoria: Number(formData.get("id_categoria")),
     codigo: String(formData.get("codigo") || "").trim(),
@@ -162,6 +165,7 @@ export async function updateProduct(formData: FormData) {
     es_perecedero: formData.get("es_perecedero") === "on",
     vida_util_dias: formData.get("vida_util_dias") ? Number(formData.get("vida_util_dias")) : null,
     activo: formData.get("activo") === "on" || formData.get("activo") === "true",
+    id_proveedor_principal: idProveedorPrincipalRaw > 0 ? idProveedorPrincipalRaw : null,
   };
   const puntoReorden = Math.max(0, num(formData.get("punto_reorden")));
   const stockSeguridad = Math.max(0, num(formData.get("stock_seguridad")));
@@ -257,10 +261,12 @@ export async function updateClient(formData: FormData) {
 }
 
 export async function createSupplier(formData: FormData) {
-  const user = await requireUser();
+  const user = await requirePerm("proveedores.editar");
+  const razonSocial = String(formData.get("razon_social") || "").trim();
+  if (!razonSocial) throw new Error("La razón social es obligatoria");
   const s = await prisma.proveedor.create({
     data: {
-      razon_social: String(formData.get("razon_social") || "").trim(),
+      razon_social: razonSocial,
       rnc: String(formData.get("rnc") || "").trim() || null,
       telefono: String(formData.get("telefono") || "").trim() || null,
       email: String(formData.get("email") || "").trim() || null,
@@ -268,24 +274,27 @@ export async function createSupplier(formData: FormData) {
       contacto: String(formData.get("contacto") || "").trim() || null,
       terminos_pago: String(formData.get("terminos_pago") || "").trim() || null,
       condicion_pago: String(formData.get("condicion_pago") || "").trim() || null,
-      tiempo_entrega_dias: formData.get("tiempo_entrega_dias") ? Number(formData.get("tiempo_entrega_dias")) : null,
+      tiempo_entrega_dias: formData.get("tiempo_entrega_dias") ? Math.max(0, Number(formData.get("tiempo_entrega_dias"))) : null,
       notas: String(formData.get("notas") || "").trim() || null,
-      activo: true,
+      activo: formData.get("activo") !== "off" && formData.get("activo") !== "false",
     },
   });
-  await logEvent({ userId: user.id, tipoCodigo: "PROVEEDOR_CREADO", entidad: "proveedor", entidadId: s.id_proveedor, accion: "INSERT", descripcion: `Proveedor creado: ${s.razon_social}` });
+  await logEvent({ userId: user.id, tipoCodigo: "PROVEEDOR_CREADO", entidad: "proveedor", entidadId: s.id_proveedor, accion: "INSERT", descripcion: `Proveedor creado: ${s.razon_social}`, datosNuevos: s });
   revalidatePath("/proveedores");
+  revalidatePath("/ordenes/nueva");
 }
 
 export async function updateSupplier(formData: FormData) {
-  const user = await requireUser();
+  const user = await requirePerm("proveedores.editar");
   const id = Number(formData.get("id_proveedor"));
   const before = await prisma.proveedor.findUnique({ where: { id_proveedor: id } });
   if (!before) throw new Error("Proveedor no encontrado");
+  const razonSocial = String(formData.get("razon_social") || "").trim();
+  if (!razonSocial) throw new Error("La razón social es obligatoria");
   await prisma.proveedor.update({
     where: { id_proveedor: id },
     data: {
-      razon_social: String(formData.get("razon_social") || "").trim(),
+      razon_social: razonSocial,
       rnc: String(formData.get("rnc") || "").trim() || null,
       telefono: String(formData.get("telefono") || "").trim() || null,
       email: String(formData.get("email") || "").trim() || null,
@@ -293,13 +302,73 @@ export async function updateSupplier(formData: FormData) {
       contacto: String(formData.get("contacto") || "").trim() || null,
       terminos_pago: String(formData.get("terminos_pago") || "").trim() || null,
       condicion_pago: String(formData.get("condicion_pago") || "").trim() || null,
-      tiempo_entrega_dias: formData.get("tiempo_entrega_dias") ? Number(formData.get("tiempo_entrega_dias")) : null,
+      tiempo_entrega_dias: formData.get("tiempo_entrega_dias") ? Math.max(0, Number(formData.get("tiempo_entrega_dias"))) : null,
       notas: String(formData.get("notas") || "").trim() || null,
       activo: formData.get("activo") === "on" || formData.get("activo") === "true",
     },
   });
-  await logEvent({ userId: user.id, tipoCodigo: "PROVEEDOR_ACTUALIZADO", entidad: "proveedor", entidadId: id, accion: "UPDATE", descripcion: `Proveedor actualizado`, datosAnteriores: before });
+  await logEvent({ userId: user.id, tipoCodigo: "PROVEEDOR_ACTUALIZADO", entidad: "proveedor", entidadId: id, accion: "UPDATE", descripcion: `Proveedor actualizado: ${razonSocial}`, datosAnteriores: before });
   revalidatePath("/proveedores");
+  revalidatePath("/ordenes/nueva");
+}
+
+export async function saveSupplierProducts(formData: FormData) {
+  const user = await requirePerm("proveedores.editar");
+  const idProveedor = Number(formData.get("id_proveedor"));
+  if (!idProveedor) throw new Error("Proveedor inválido");
+  const proveedor = await prisma.proveedor.findUnique({ where: { id_proveedor: idProveedor } });
+  if (!proveedor) throw new Error("Proveedor no encontrado");
+  const raw = String(formData.get("items") || "[]");
+  let items: Array<{ id_producto: number; precio_unitario: number; tiempo_entrega_dias: number; cantidad_minima_pedido: number; activo: boolean }> = [];
+  try { items = JSON.parse(raw); } catch { items = []; }
+  const cleaned = items
+    .filter((it) => Number(it.id_producto) > 0)
+    .map((it) => ({
+      id_producto: Number(it.id_producto),
+      precio_unitario: Math.max(0, Number(it.precio_unitario || 0)),
+      tiempo_entrega_dias: Math.max(0, Math.trunc(Number(it.tiempo_entrega_dias || 0))),
+      cantidad_minima_pedido: Math.max(0.001, Number(it.cantidad_minima_pedido || 1)),
+      activo: Boolean(it.activo),
+    }));
+  const ids = cleaned.map((i) => i.id_producto);
+  const unique = new Set(ids);
+  if (unique.size !== ids.length) throw new Error("Hay productos duplicados en la asignación del proveedor");
+  if (ids.length > 0) {
+    const existentes = await prisma.producto.findMany({ where: { id_producto: { in: ids } }, select: { id_producto: true } });
+    if (existentes.length !== ids.length) throw new Error("Uno o más productos seleccionados no existen");
+  }
+
+  await prisma.$transaction(async (tx) => {
+    // Remove offers not present anymore
+    await tx.proveedor_producto.deleteMany({
+      where: { id_proveedor: idProveedor, ...(ids.length ? { id_producto: { notIn: ids } } : {}) },
+    });
+    for (const it of cleaned) {
+      await tx.proveedor_producto.upsert({
+        where: { id_proveedor_id_producto: { id_proveedor: idProveedor, id_producto: it.id_producto } },
+        update: {
+          precio_unitario: new Prisma.Decimal(it.precio_unitario.toFixed(2)),
+          tiempo_entrega_dias: it.tiempo_entrega_dias,
+          cantidad_minima_pedido: new Prisma.Decimal(it.cantidad_minima_pedido),
+          activo: it.activo,
+        },
+        create: {
+          id_proveedor: idProveedor,
+          id_producto: it.id_producto,
+          precio_unitario: new Prisma.Decimal(it.precio_unitario.toFixed(2)),
+          tiempo_entrega_dias: it.tiempo_entrega_dias,
+          cantidad_minima_pedido: new Prisma.Decimal(it.cantidad_minima_pedido),
+          vigencia_desde: new Date(),
+          activo: it.activo,
+        },
+      });
+    }
+  });
+
+  await logEvent({ userId: user.id, tipoCodigo: "PROVEEDOR_ACTUALIZADO", entidad: "proveedor_producto", entidadId: idProveedor, accion: "UPSERT", descripcion: `Productos asignados al proveedor ${proveedor.razon_social}: ${cleaned.length}`, datosNuevos: { proveedor: idProveedor, productos: cleaned.map((c) => c.id_producto) } });
+  revalidatePath("/proveedores");
+  revalidatePath("/ordenes/nueva");
+  revalidatePath("/productos");
 }
 
 export async function createOrder(formData: FormData) {
@@ -316,9 +385,46 @@ export async function createOrder(formData: FormData) {
     const precio = Number(formData.get("precio_unitario"));
     if (idProducto && cantidad > 0) items = [{ id_producto: idProducto, cantidad, precio_unitario: precio }];
   }
-  items = items.filter((it) => it.id_producto && it.cantidad > 0 && it.precio_unitario >= 0);
+  items = items
+    .map((it) => ({
+      id_producto: Number(it.id_producto),
+      cantidad: Number(it.cantidad),
+      precio_unitario: Number(it.precio_unitario),
+    }))
+    .filter((it) => it.id_producto > 0 && it.cantidad > 0 && it.precio_unitario >= 0);
   if (!idProveedor) throw new Error("Selecciona un proveedor");
   if (items.length === 0) throw new Error("Agrega al menos un producto a la orden");
+  const uniqueIds = new Set(items.map((i) => i.id_producto));
+  if (uniqueIds.size !== items.length) throw new Error("La orden tiene productos duplicados");
+
+  const proveedor = await prisma.proveedor.findUnique({ where: { id_proveedor: idProveedor } });
+  if (!proveedor) throw new Error("Proveedor no encontrado");
+  if (!proveedor.activo) throw new Error("El proveedor seleccionado está inactivo");
+
+  const [productos, offers] = await Promise.all([
+    prisma.producto.findMany({ where: { id_producto: { in: items.map((i) => i.id_producto) } }, select: { id_producto: true, nombre: true, activo: true } }),
+    prisma.proveedor_producto.findMany({ where: { id_proveedor: idProveedor, id_producto: { in: items.map((i) => i.id_producto) } } }),
+  ]);
+  const prodMap = new Map(productos.map((p) => [p.id_producto, p]));
+  const offerMap = new Map(offers.map((o) => [o.id_producto, o]));
+
+  for (const it of items) {
+    const prod = prodMap.get(it.id_producto);
+    if (!prod) throw new Error("Uno de los productos seleccionados no existe");
+    if (!prod.activo) throw new Error(`El producto "${prod.nombre}" está inactivo`);
+    const offer = offerMap.get(it.id_producto);
+    if (!offer || !offer.activo) {
+      throw new Error(`El proveedor "${proveedor.razon_social}" no suministra el producto "${prod.nombre}"`);
+    }
+    const min = Number(offer.cantidad_minima_pedido);
+    if (min > 0 && it.cantidad < min) {
+      throw new Error(`La cantidad de "${prod.nombre}" es menor al mínimo del proveedor (${min})`);
+    }
+    // Usar precio de oferta si no se envió uno válido
+    if (!(it.precio_unitario > 0)) {
+      it.precio_unitario = Number(offer.precio_unitario);
+    }
+  }
 
   const umbral = await prisma.parametro.findUnique({ where: { nombre: "umbral_aprobacion_monto" } }).catch(() => null);
   const umbralValor = umbral ? parseFloat(String(umbral.valor)) : 50000;
@@ -365,8 +471,7 @@ export async function createOrder(formData: FormData) {
   await logEvent({ userId: user.id, tipoCodigo: "ORDEN_CREADA", entidad: "orden_compra", entidadId: order.id_orden, accion: "INSERT", descripcion: `Orden ${numero} creada (${estado}) con ${items.length} producto(s) por RD$ ${monto.toFixed(2)}`, datosNuevos: { numero, estado, monto, items: items.length } });
   revalidatePath("/ordenes");
   revalidatePath("/inventario");
-  revalidatePath("/");
-  return { ok: true, id: order.id_orden, numero, estado };
+  return { id: order.id_orden, numero, estado };
 }
 
 export async function approveOrder(formData: FormData) {

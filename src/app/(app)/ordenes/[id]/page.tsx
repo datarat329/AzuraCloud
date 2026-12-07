@@ -60,29 +60,9 @@ export default async function OrderDetailPage({ params }: { params: { id: string
         </div>
         <div className="card p-4 lg:min-w-[420px]">
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-3">Acciones</p>
-          <OrderActions
-            orderId={id}
-            numeroOrden={order.numero_orden}
-            status={status}
-            detalles={order.detalle_orden.map((d) => ({ id_detalle: Number(d.id_detalle), nombre: d.producto.nombre, cantidad: Number(d.cantidad), id_producto: d.id_producto }))}
-            perms={perms}
-          />
-          <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
-            <PrintOrderButton order={{
-              numero: order.numero_orden,
-              fecha: order.fecha_creacion.toLocaleString("es-DO"),
-              proveedor: order.proveedor.razon_social,
-              rnc: order.proveedor.rnc,
-              contacto: order.proveedor.contacto,
-              estado: order.estado,
-              total: Number(order.monto_total),
-              creadoPor: order.usuario_orden_compra_id_usuario_creaTousuario.username,
-              aprobadoPor: order.usuario_orden_compra_id_usuario_apruebaTousuario?.username ?? null,
-              empresa: empresaNombre,
-              lineas: order.detalle_orden.map((d) => ({ producto: d.producto.nombre, cantidad: Number(d.cantidad), precio: Number(d.precio_unitario), subtotal: Number(d.subtotal) })),
-            }} />
-            {(["CONFIRMADA","PARCIALMENTE_RECIBIDA","RECIBIDA","ENVIADA"].includes(status)) && (
-              <PrintReceptionButton order={{
+          <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2 border-e border-slate-100 pe-2">
+              <PrintOrderButton order={{
                 numero: order.numero_orden,
                 fecha: order.fecha_creacion.toLocaleString("es-DO"),
                 proveedor: order.proveedor.razon_social,
@@ -95,7 +75,29 @@ export default async function OrderDetailPage({ params }: { params: { id: string
                 empresa: empresaNombre,
                 lineas: order.detalle_orden.map((d) => ({ producto: d.producto.nombre, cantidad: Number(d.cantidad), precio: Number(d.precio_unitario), subtotal: Number(d.subtotal) })),
               }} />
-            )}
+              {(["CONFIRMADA", "PARCIALMENTE_RECIBIDA", "RECIBIDA", "ENVIADA"].includes(status)) && (
+                <PrintReceptionButton order={{
+                  numero: order.numero_orden,
+                  fecha: order.fecha_creacion.toLocaleString("es-DO"),
+                  proveedor: order.proveedor.razon_social,
+                  rnc: order.proveedor.rnc,
+                  contacto: order.proveedor.contacto,
+                  estado: order.estado,
+                  total: Number(order.monto_total),
+                  creadoPor: order.usuario_orden_compra_id_usuario_creaTousuario.username,
+                  aprobadoPor: order.usuario_orden_compra_id_usuario_apruebaTousuario?.username ?? null,
+                  empresa: empresaNombre,
+                  lineas: order.detalle_orden.map((d) => ({ producto: d.producto.nombre, cantidad: Number(d.cantidad), precio: Number(d.precio_unitario), subtotal: Number(d.subtotal) })),
+                }} />
+              )}
+            </div>
+            <OrderActions
+              orderId={id}
+              numeroOrden={order.numero_orden}
+              status={status}
+              detalles={order.detalle_orden.map((d) => ({ id_detalle: Number(d.id_detalle), nombre: d.producto.nombre, cantidad: Number(d.cantidad), id_producto: d.id_producto }))}
+              perms={perms}
+            />
           </div>
           <p className="mt-3 text-xs text-slate-400">Usuario: {session.nombre} {session.apellido} ({session.rol})</p>
         </div>

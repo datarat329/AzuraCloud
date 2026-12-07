@@ -44,13 +44,13 @@ export default function LoginPage({
             </button>
           </form>
 
-          <div className="mt-6 rounded-xl bg-slate-50 border border-slate-100 p-4 text-xs text-slate-500 space-y-1">
+          {/* <div className="mt-6 rounded-xl bg-slate-50 border border-slate-100 p-4 text-xs text-slate-500 space-y-1">
             <p className="font-semibold text-slate-600">Usuarios de demostración</p>
             <p>admin / Azura123! (Administrador)</p>
             <p>gerente / Azura123! (Gerencia)</p>
             <p>compras / Azura123! (Compras)</p>
             <p>almacen / Azura123! (Almacén)</p>
-          </div>
+          </div> */}
         </div>
       </div>
     </div>

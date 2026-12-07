@@ -5,12 +5,14 @@ import { NewOrderForm } from "./form";
 
 export const dynamic = "force-dynamic";
 
-export default async function NewOrderPage({ searchParams }: { searchParams: { producto?: string } }) {
-  const [productos, proveedores, inventario] = await Promise.all([
+export default async function NewOrderPage({ searchParams }: { searchParams: { producto?: string; productos?: string; proveedor?: string } }) {
+  const [productos, proveedores, inventario, umbralParam] = await Promise.all([
     prisma.producto.findMany({ where: { activo: true }, include: { categoria: true }, orderBy: { nombre: "asc" } }),
-    prisma.proveedor.findMany({ where: { activo: true }, include: { proveedor_producto: true, evaluacion: { orderBy: { fecha_evaluacion: "desc" }, take: 1 } }, orderBy: { razon_social: "asc" } }),
+    prisma.proveedor.findMany({ where: { activo: true }, include: { proveedor_producto: { where: { activo: true } }, evaluacion: { orderBy: { fecha_evaluacion: "desc" }, take: 1 } }, orderBy: { razon_social: "asc" } }),
     prisma.inventario.findMany({ include: { producto: true } }),
+    prisma.parametro.findUnique({ where: { nombre: "umbral_aprobacion_monto" } }).catch(() => null),
   ]);
+  const umbralAprobacion = umbralParam ? parseFloat(String(umbralParam.valor)) : 50000;
 
   const provData = proveedores.map((p) => ({
     id: p.id_proveedor,
@@ -34,6 +36,11 @@ export default async function NewOrderPage({ searchParams }: { searchParams: { p
     return { id: p.id_producto, nombre: p.nombre, codigo: p.codigo, existencia, transito, reorden, maximo, costo: Number(p.costo_estandar) };
   });
 
+  const initialIds = searchParams.productos
+    ? searchParams.productos.split(",").map((x) => Number(x)).filter((n) => Number.isFinite(n) && n > 0)
+    : (searchParams.producto ? [Number(searchParams.producto)].filter((n) => Number.isFinite(n) && n > 0) : []);
+  const initialProviderId = searchParams.proveedor ? Number(searchParams.proveedor) : undefined;
+
   return (
     <div className="space-y-6">
       <div>
@@ -42,7 +49,7 @@ export default async function NewOrderPage({ searchParams }: { searchParams: { p
         <h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900">Nueva orden de compra</h1>
         <p className="mt-2 text-sm text-slate-500">Genera una orden a partir de necesidad de reabastecimiento.</p>
       </div>
-      <NewOrderForm productos={prodData} proveedores={provData} initialProductId={searchParams.producto ? Number(searchParams.producto) : undefined} />
+      <NewOrderForm productos={prodData} proveedores={provData} umbralAprobacion={umbralAprobacion} initialProductIds={initialIds} initialProviderId={initialProviderId} />
     </div>
   );
 }

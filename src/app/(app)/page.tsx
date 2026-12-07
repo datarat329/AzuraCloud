@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { AlertTriangle, ArrowRight, Clock3, PackageCheck, ShoppingCart, DollarSign } from "lucide-react";
+import { AlertTriangle, ArrowRight, Clock3, ShoppingCart, DollarSign } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { money, fmtDate, statusTone } from "@/lib/format";
+import { DashboardAlerts } from "./dashboard-alerts";
 
 export const dynamic = "force-dynamic";
 
@@ -27,10 +28,38 @@ export default async function Dashboard() {
   ]);
   const lowCount = Number(lowStockCount[0]?.total || 0);
 
+  const lowIds = lowStock.map((r) => Number(r.id_producto));
+  const offers = lowIds.length > 0
+    ? await prisma.proveedor_producto.findMany({
+        where: { id_producto: { in: lowIds }, activo: true, proveedor: { activo: true } },
+        include: { proveedor: { select: { razon_social: true, evaluacion: { orderBy: { fecha_evaluacion: "desc" }, take: 1, select: { puntaje_total: true } } } } },
+      })
+    : [];
+
+  const alertRows = lowStock.map((item) => {
+    const proveedores = offers
+      .filter((o) => o.id_producto === Number(item.id_producto))
+      .map((o) => ({
+        id_proveedor: o.id_proveedor,
+        proveedor: o.proveedor.razon_social,
+        puntaje: o.proveedor.evaluacion[0] ? Number(o.proveedor.evaluacion[0].puntaje_total) : 0,
+      }))
+      .sort((a, b) => b.puntaje - a.puntaje || a.proveedor.localeCompare(b.proveedor));
+    return {
+      id_producto: Number(item.id_producto),
+      producto: item.producto,
+      existencia: Number(item.existencia),
+      transito: Number(item.cantidad_en_transito),
+      punto_reorden: Number(item.punto_reorden),
+      stock_maximo: Number(item.stock_maximo),
+      proveedores,
+    };
+  });
+
   const cards = [
     { label: "Alertas de reorden", value: String(lowCount), note: "Productos bajo punto de reorden", icon: AlertTriangle, tone: "text-amber-600 bg-amber-50" },
-    { label: "Pendientes de aprobación", value: String(pending), note: "Órdenes por revisar", icon: Clock3, tone: "text-rose-600 bg-rose-50" },
-    { label: "Órdenes en curso", value: String(inTransit), note: "Emitidas o en recepción", icon: ShoppingCart, tone: "text-sky-600 bg-sky-50" },
+    { label: "Pendientes de aprobación", value: String(pending), note: "Ordenes por revisar", icon: Clock3, tone: "text-rose-600 bg-rose-50" },
+    { label: "Ordenes en curso", value: String(inTransit), note: "Emitidas o en recepción", icon: ShoppingCart, tone: "text-sky-600 bg-sky-50" },
     { label: "Ventas cobradas", value: money(Number(salesTotal._sum.total || 0)), note: `${received} órdenes recibidas`, icon: DollarSign, tone: "text-emerald-600 bg-emerald-50" },
   ];
 
@@ -72,7 +101,7 @@ export default async function Dashboard() {
         <section className="card">
           <div className="flex items-center justify-between border-b border-slate-100 px-6 py-5">
             <div>
-              <h2 className="text-base font-semibold text-slate-900">Órdenes recientes</h2>
+              <h2 className="text-base font-semibold text-slate-900">Ordenes recientes</h2>
               <p className="mt-1 text-sm text-slate-500">Seguimiento de las últimas órdenes de compra.</p>
             </div>
             <Link href="/ordenes" className="inline-flex items-center gap-2 text-sm font-medium text-[#1f6feb] hover:text-[#1559c7]">
@@ -115,45 +144,7 @@ export default async function Dashboard() {
           </div>
         </section>
 
-        <section className="card">
-          <div className="border-b border-slate-100 px-6 py-5">
-            <h2 className="text-base font-semibold text-slate-900">Alertas de inventario</h2>
-            <p className="mt-1 text-sm text-slate-500">Productos que requieren atención.</p>
-          </div>
-          <div className="space-y-4 p-5">
-            {lowStock.map((item) => {
-              const available = Number(item.existencia) + Number(item.cantidad_en_transito);
-              const suggested = Math.max(Number(item.stock_maximo) - available, 0);
-              return (
-                <div key={`${item.id_producto}-${item.id_almacen}`} className="rounded-xl border border-amber-100 bg-amber-50/50 p-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-semibold text-slate-900">{item.producto}</p>
-                      <p className="mt-1 text-xs text-slate-600">Disponible {available} / Reorden {Number(item.punto_reorden)}</p>
-                    </div>
-                    <span className="rounded-full bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-700">Reabastecer</span>
-                  </div>
-                  <div className="mt-3 flex items-center justify-between">
-                    <p className="text-xs text-slate-500">Sugerido: {suggested} unidades</p>
-                    <Link href={`/ordenes/nueva?producto=${item.id_producto}`} className="text-xs font-semibold text-[#1f6feb] hover:text-[#1559c7]">Generar orden sugerida</Link>
-                  </div>
-                </div>
-              );
-            })}
-            {lowStock.length === 0 && (
-              <div className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-4 text-sm text-emerald-800">
-                No hay productos bajo punto de reorden.
-              </div>
-            )}
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-              <div className="flex items-center gap-2 text-sm font-medium text-slate-800">
-                <PackageCheck size={16} className="text-emerald-600" />
-                Operación del día
-              </div>
-              <p className="mt-2 text-sm text-slate-500">Monitorea órdenes pendientes, recepciones y ventas desde un solo panel.</p>
-            </div>
-          </div>
-        </section>
+        <DashboardAlerts rows={alertRows} />
       </div>
     </div>
   );
