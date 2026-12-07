@@ -61,8 +61,38 @@ function num(v: unknown) {
   return typeof v === "number" ? v : parseFloat(String(v ?? 0));
 }
 
+export async function adjustStock(formData: FormData) {
+  const user = await requirePerm("inventario.ajustar");
+  const id = Number(formData.get("id_producto"));
+  const cantidad = num(formData.get("cantidad"));
+  const tipo = String(formData.get("tipo") || "ENTRADA");
+  const motivo = String(formData.get("motivo") || "").trim() || "Ajuste manual";
+  if (!id || !cantidad) throw new Error("Datos incompletos");
+  const mov = await prisma.$transaction(async (tx) => {
+    const inv = await tx.inventario.findFirst({ where: { id_producto: id } });
+    if (!inv) throw new Error("Producto sin inventario");
+    const sign = tipo === "SALIDA" ? -1 : 1;
+    await tx.inventario.update({
+      where: { id_producto_id_almacen: { id_producto: id, id_almacen: inv.id_almacen } },
+      data: { existencia: { increment: new Prisma.Decimal(sign * Math.abs(cantidad)) }, fecha_actualizacion: new Date() },
+    });
+    return tx.movimiento.create({
+      data: {
+        id_producto: id,
+        id_almacen: inv.id_almacen,
+        tipo: tipo === "SALIDA" ? "SALIDA" : "ENTRADA",
+        cantidad: new Prisma.Decimal(Math.abs(cantidad)),
+        motivo,
+        id_usuario: user.id,
+      },
+    });
+  });
+  await logEvent({ userId: user.id, tipoCodigo: "INVENTARIO_AJUSTADO", entidad: "inventario", entidadId: Number(mov.id_movimiento), accion: "INSERT", descripcion: `Ajuste ${tipo}: ${cantidad} unds - ${motivo}` });
+  revalidatePath("/inventario");
+  revalidatePath("/productos");
+}
 export async function createProduct(formData: FormData) {
-  const user = await requireUser();
+  const user = await requirePerm("productos.editar");
   const data = {
     id_categoria: Number(formData.get("id_categoria")),
     codigo: String(formData.get("codigo") || "").trim(),
@@ -77,18 +107,46 @@ export async function createProduct(formData: FormData) {
     ubicacion: String(formData.get("ubicacion") || "").trim() || null,
     es_perecedero: formData.get("es_perecedero") === "on",
     vida_util_dias: formData.get("vida_util_dias") ? Number(formData.get("vida_util_dias")) : null,
-    activo: formData.get("activo") !== "off",
+    activo: formData.get("activo") !== "off" && formData.get("activo") !== "false",
   };
-  const p = await prisma.producto.create({ data });
-  await logEvent({ userId: user.id, tipoCodigo: "PRODUCTO_CREADO", entidad: "producto", entidadId: p.id_producto, accion: "INSERT", descripcion: `Producto creado: ${p.nombre}`, datosNuevos: data });
+  const puntoReorden = Math.max(0, num(formData.get("punto_reorden")));
+  const stockSeguridad = Math.max(0, num(formData.get("stock_seguridad")));
+  const stockMaximo = Math.max(0, num(formData.get("stock_maximo")));
+  const almacen = await prisma.almacen.findFirst({ where: { activo: true }, orderBy: { id_almacen: "asc" } });
+  let p;
+  try {
+    p = await prisma.$transaction(async (tx) => {
+      const created = await tx.producto.create({ data });
+      if (almacen) {
+        await tx.inventario.create({
+          data: {
+            id_producto: created.id_producto,
+            id_almacen: almacen.id_almacen,
+            existencia: new Prisma.Decimal(0),
+            cantidad_en_transito: new Prisma.Decimal(0),
+            punto_reorden: new Prisma.Decimal(puntoReorden),
+            stock_seguridad: new Prisma.Decimal(stockSeguridad),
+            stock_maximo: new Prisma.Decimal(stockMaximo),
+            demanda_diaria_promedio: new Prisma.Decimal(0),
+          },
+        });
+      }
+      return created;
+    });
+  } catch (e: unknown) {
+    if (String((e as { message?: string })?.message || "").includes("codigo")) throw new Error("Ya existe un producto con ese código/SKU");
+    throw e;
+  }
+  await logEvent({ userId: user.id, tipoCodigo: "PRODUCTO_CREADO", entidad: "producto", entidadId: p.id_producto, accion: "INSERT", descripcion: `Producto creado: ${p.nombre}`, datosNuevos: { ...data, punto_reorden: puntoReorden, stock_seguridad: stockSeguridad, stock_maximo: stockMaximo } });
   revalidatePath("/productos");
   revalidatePath("/inventario");
 }
 
 export async function updateProduct(formData: FormData) {
-  const user = await requireUser();
+  const user = await requirePerm("productos.editar");
   const id = Number(formData.get("id_producto"));
-  const before = await prisma.producto.findUnique({ where: { id_producto: id } });
+  const before = await prisma.producto.findUnique({ where: { id_producto: id }, include: { inventario: true } });
+  if (!before) throw new Error("Producto no encontrado");
   const data = {
     id_categoria: Number(formData.get("id_categoria")),
     codigo: String(formData.get("codigo") || "").trim(),
@@ -105,8 +163,41 @@ export async function updateProduct(formData: FormData) {
     vida_util_dias: formData.get("vida_util_dias") ? Number(formData.get("vida_util_dias")) : null,
     activo: formData.get("activo") === "on" || formData.get("activo") === "true",
   };
-  await prisma.producto.update({ where: { id_producto: id }, data });
-  await logEvent({ userId: user.id, tipoCodigo: "PRODUCTO_ACTUALIZADO", entidad: "producto", entidadId: id, accion: "UPDATE", descripcion: `Producto actualizado: ${data.nombre}`, datosAnteriores: before, datosNuevos: data });
+  const puntoReorden = Math.max(0, num(formData.get("punto_reorden")));
+  const stockSeguridad = Math.max(0, num(formData.get("stock_seguridad")));
+  const stockMaximo = Math.max(0, num(formData.get("stock_maximo")));
+  await prisma.$transaction(async (tx) => {
+    await tx.producto.update({ where: { id_producto: id }, data });
+    const inv = before.inventario[0];
+    if (inv) {
+      await tx.inventario.update({
+        where: { id_producto_id_almacen: { id_producto: id, id_almacen: inv.id_almacen } },
+        data: {
+          punto_reorden: new Prisma.Decimal(puntoReorden),
+          stock_seguridad: new Prisma.Decimal(stockSeguridad),
+          stock_maximo: new Prisma.Decimal(stockMaximo),
+          fecha_actualizacion: new Date(),
+        },
+      });
+    } else {
+      const almacen = await tx.almacen.findFirst({ where: { activo: true }, orderBy: { id_almacen: "asc" } });
+      if (almacen) {
+        await tx.inventario.create({
+          data: {
+            id_producto: id,
+            id_almacen: almacen.id_almacen,
+            existencia: new Prisma.Decimal(0),
+            cantidad_en_transito: new Prisma.Decimal(0),
+            punto_reorden: new Prisma.Decimal(puntoReorden),
+            stock_seguridad: new Prisma.Decimal(stockSeguridad),
+            stock_maximo: new Prisma.Decimal(stockMaximo),
+            demanda_diaria_promedio: new Prisma.Decimal(0),
+          },
+        });
+      }
+    }
+  });
+  await logEvent({ userId: user.id, tipoCodigo: "PRODUCTO_ACTUALIZADO", entidad: "producto", entidadId: id, accion: "UPDATE", descripcion: `Producto actualizado: ${data.nombre}`, datosAnteriores: before, datosNuevos: { ...data, punto_reorden: puntoReorden, stock_seguridad: stockSeguridad, stock_maximo: stockMaximo } });
   revalidatePath("/productos");
   revalidatePath("/inventario");
 }
@@ -611,3 +702,9 @@ export async function updateRolePermissions(formData: FormData) {
   revalidatePath("/roles");
   revalidatePath("/usuarios");
 }
+
+
+
+
+
+

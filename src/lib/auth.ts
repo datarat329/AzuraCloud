@@ -85,7 +85,9 @@ export type Permission =
   | "ventas.ver"
   | "ventas.crear"
   | "inventario.ver"
+  | "inventario.ajustar"
   | "productos.ver"
+  | "productos.editar"
   | "config.ver"
   | "usuarios.ver";
 
@@ -108,3 +110,6 @@ export function can(user: SessionUser, perm: Permission) {
 export function canAny(user: SessionUser, perms: Permission[]) {
   return perms.some((p) => can(user, p));
 }
+
+
+

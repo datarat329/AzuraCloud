@@ -10,6 +10,7 @@ type Producto = {
   id_producto: number; id_categoria: number; codigo: string; nombre: string; descripcion: string | null; unidad_medida: string;
   costo_estandar: number; precio_venta: number | null; codigo_barra: string | null; foto_url: string | null; impuesto_pct: number;
   ubicacion: string | null; es_perecedero: boolean; vida_util_dias: number | null; activo: boolean; categoria: string;
+  punto_reorden: number; stock_seguridad: number; stock_maximo: number;
 };
 
 function ProductForm({ initial, categorias, onClose }: { initial?: Partial<Producto>; categorias: Categoria[]; onClose: () => void }) {
@@ -29,9 +30,16 @@ function ProductForm({ initial, categorias, onClose }: { initial?: Partial<Produ
       <div><label className="label">Ubicación en almacén</label><input name="ubicacion" defaultValue={initial?.ubicacion || ""} className="input" /></div>
       <div><label className="label">Vida útil (días)</label><input name="vida_util_dias" type="number" defaultValue={initial?.vida_util_dias ?? ""} className="input" /></div>
       <div><label className="label">Estado</label><select name="activo" defaultValue={initial?.activo === false ? "false" : "true"} className="input"><option value="true">Activo</option><option value="false">Inactivo</option></select></div>
-      <div className="md:col-span-2"><label className="label">URL de foto</label><input name="foto_url" defaultValue={initial?.foto_url || ""} className="input" placeholder="https://..." /></div>
+      <div><label className="label">URL de foto</label><input name="foto_url" defaultValue={initial?.foto_url || ""} className="input" placeholder="https://..." /></div>
       <div className="md:col-span-2"><label className="label">Descripción</label><textarea name="descripcion" defaultValue={initial?.descripcion || ""} className="input min-h-[80px]" /></div>
-      <div className="flex items-center gap-2"><label className="inline-flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" name="es_perecedero" defaultChecked={!!initial?.es_perecedero} /> Perecedero</label></div>
+      <div className="md:col-span-2 border-t border-slate-100 pt-4">
+        <p className="text-sm font-semibold text-slate-900">Parámetros de inventario</p>
+        <p className="mt-1 text-xs text-slate-500">Se aplican al almacén principal de Isneli y alimentan las alertas de reabastecimiento.</p>
+      </div>
+      <div><label className="label">Punto de reorden</label><input name="punto_reorden" type="number" min={0} step="0.01" defaultValue={initial?.punto_reorden ?? 0} className="input" /></div>
+      <div><label className="label">Stock de seguridad</label><input name="stock_seguridad" type="number" min={0} step="0.01" defaultValue={initial?.stock_seguridad ?? 0} className="input" /></div>
+      <div><label className="label">Stock máximo</label><input name="stock_maximo" type="number" min={0} step="0.01" defaultValue={initial?.stock_maximo ?? 0} className="input" /></div>
+      <div className="flex items-center gap-2 self-end pb-2"><label className="inline-flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" name="es_perecedero" defaultChecked={!!initial?.es_perecedero} /> Perecedero</label></div>
       <div className="md:col-span-2 flex justify-end gap-3">
         <button type="button" className="btn btn-secondary" onClick={onClose}>Cancelar</button>
         <button type="submit" className="btn btn-primary">{isEdit ? "Guardar cambios" : "Crear producto"}</button>
@@ -51,22 +59,22 @@ export function ProductosClient({ productos, categorias }: { productos: Producto
         <div>
           <p className="text-sm font-medium text-[#1f6feb]">Catálogo</p>
           <h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900">Productos</h1>
-          <p className="mt-2 text-sm text-slate-500">Gestión del catálogo de productos.</p>
+          <p className="mt-2 text-sm text-slate-500">Gestión del catálogo de productos y parámetros de inventario.</p>
         </div>
         <button className="btn btn-primary" onClick={() => { setEditing(null); setOpen(true); }}><Plus size={16} /> Nuevo producto</button>
       </div>
       <div className="card p-4"><div className="relative"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><input className="input pl-9" placeholder="Buscar por nombre, código o código de barras..." value={q} onChange={(e)=>setQ(e.target.value)} /></div></div>
       <div className="card overflow-hidden"><div className="overflow-x-auto">
         <table className="min-w-full">
-          <thead className="bg-slate-50/70"><tr><th className="th">Producto</th><th className="th">Categoría</th><th className="th">Costo</th><th className="th">Precio venta</th><th className="th">ITBIS</th><th className="th">Estado</th><th className="th">Acción</th></tr></thead>
+          <thead className="bg-slate-50/70"><tr><th className="th">Producto</th><th className="th">Categoría</th><th className="th">Costo</th><th className="th">Precio venta</th><th className="th">Pto. reorden</th><th className="th">Estado</th><th className="th">Acción</th></tr></thead>
           <tbody className="divide-y divide-slate-100">
             {filtered.map((p) => (
               <tr key={p.id_producto} className="hover:bg-slate-50/60">
                 <td className="td"><p className="font-medium text-slate-900">{p.nombre}</p><p className="text-xs text-slate-500">{p.codigo}{p.codigo_barra ? ` · ${p.codigo_barra}` : ""}</p></td>
                 <td className="td">{p.categoria}</td>
                 <td className="td">RD$ {p.costo_estandar.toLocaleString("es-DO")}</td>
-                <td className="td">{p.precio_venta != null ? `RD$ ${p.precio_venta.toLocaleString("es-DO")}` : "—"}</td>
-                <td className="td">{p.impuesto_pct}%</td>
+                <td className="td">{p.precio_venta != null ? `RD$ ${p.precio_venta.toLocaleString("es-DO")}` : "-"}</td>
+                <td className="td">{p.punto_reorden}</td>
                 <td className="td"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${p.activo ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-rose-50 text-rose-700 ring-rose-200"}`}>{p.activo ? "Activo" : "Inactivo"}</span></td>
                 <td className="td"><button className="inline-flex items-center gap-1 text-sm font-medium text-[#1f6feb] hover:text-[#1559c7]" onClick={() => { setEditing(p); setOpen(true); }}><Pencil size={14}/> Editar</button></td>
               </tr>
