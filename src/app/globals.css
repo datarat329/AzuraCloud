@@ -16,19 +16,42 @@
 body {
   color: var(--ink);
   background: var(--bg);
-  font-family: "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
+  font-family:
+    "Segoe UI",
+    Inter,
+    system-ui,
+    -apple-system,
+    sans-serif;
 }
 
 @layer components {
-  .card { @apply rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]; }
-  .btn { @apply inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition; }
-  .btn-primary { @apply bg-[#1f6feb] text-white hover:bg-[#1559c7]; }
-  .btn-secondary { @apply border border-slate-200 bg-white text-slate-700 hover:bg-slate-50; }
-  .btn-danger { @apply bg-rose-600 text-white hover:bg-rose-700; }
-  .input { @apply w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-[#1f6feb] focus:ring-4 focus:ring-[#1f6feb]/10; }
-  .label { @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500; }
-  .th { @apply px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500; }
-  .td { @apply px-4 py-3.5 text-sm text-slate-700; }
+  .card {
+    @apply rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)];
+  }
+  .btn {
+    @apply inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition;
+  }
+  .btn-primary {
+    @apply bg-[#1f6feb] text-white hover:bg-[#1559c7];
+  }
+  .btn-secondary {
+    @apply border border-slate-200 bg-white text-slate-700 hover:bg-slate-50;
+  }
+  .btn-danger {
+    @apply bg-rose-600 text-white hover:bg-rose-700;
+  }
+  .input {
+    @apply w-full rounded-xl border border-slate-200 bg-white px-1.5 py-0.5 text-sm text-slate-800 outline-none focus:border-[#1f6feb] focus:ring-4 focus:ring-[#1f6feb]/10;
+  }
+  .label {
+    @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500;
+  }
+  .th {
+    @apply px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500;
+  }
+  .td {
+    @apply px-4 py-2.5 text-sm text-slate-700;
+  }
 }
 
 /* Sidebar scroll: sin barra visible */
@@ -41,10 +64,18 @@ body {
 }
 
 @media print {
-  aside, header, .print\:hidden { display: none !important; }
-  main { padding: 0 !important; }
-  body { background: white !important; }
-  .card { box-shadow: none !important; }
+  aside,
+  header,
+  .print\:hidden {
+    display: none !important;
+  }
+  main {
+    padding: 0 !important;
+  }
+  body {
+    background: white !important;
+  }
+  .card {
+    box-shadow: none !important;
+  }
 }
-
-

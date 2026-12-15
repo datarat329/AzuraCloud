@@ -110,6 +110,16 @@ export function ConfigClient({ settings }: { settings: Settings }) {
                   <span className="rounded-full bg-rose-50 px-3 py-2 text-rose-700 ring-1 ring-rose-200">Rojo: Crítico</span>
                 </div>
               </div>
+              <div className="md:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">Motor de evaluación de suplidores</p>
+                  <p className="text-xs text-slate-500">Configura criterios globales, pesos por categoría/subcategoría y reglas por producto.</p>
+                </div>
+                <div className="flex gap-2">
+                  <a href="/criterios" className="btn btn-secondary py-2 text-xs">Catálogo de criterios</a>
+                  <a href="/categorias" className="btn btn-secondary py-2 text-xs">Criterios por categoría</a>
+                </div>
+              </div>
               <div className="md:col-span-2 flex justify-end"><button className="btn btn-primary" disabled={pending}>{pending ? "Guardando..." : "Guardar cambios"}</button></div>
             </form>
           )}

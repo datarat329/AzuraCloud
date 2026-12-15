@@ -8,6 +8,7 @@ import { money, fmtDate, statusTone } from "@/lib/format";
 import { OrderActions } from "./actions";
 import { PrintOrderButton, PrintReceptionButton } from "./print-actions";
 import { getSetting } from "@/lib/settings";
+import { resolveEffectiveCriteria, type CategoryNode, type CategoryCriterionConfig, type ProductCriterionConfig, type CriterionCatalogItem, type CriterionDirection, type CriterionOriginType, type CriterionAutoField, type CriterionLevel } from "@/lib/scoring-engine";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,7 @@ const flow = ["PENDIENTE", "ENVIADA", "CONFIRMADA", "PARCIALMENTE_RECIBIDA", "RE
 
 export default async function OrderDetailPage({ params }: { params: { id: string } }) {
   const id = Number(params.id);
-  const [order, session, empresaNombre] = await Promise.all([
+  const [order, session, empresaNombre, recepcionesMov] = await Promise.all([
     prisma.orden_compra.findUnique({
       where: { id_orden: id },
       include: {
@@ -23,14 +24,94 @@ export default async function OrderDetailPage({ params }: { params: { id: string
         usuario_orden_compra_id_usuario_creaTousuario: true,
         usuario_orden_compra_id_usuario_apruebaTousuario: true,
         detalle_orden: { include: { producto: true } },
+        evaluacion: {
+          include: { evaluacion_detalle: true },
+          orderBy: { fecha_evaluacion: "desc" },
+          take: 5,
+        },
       },
     }),
     getSession(),
     getSetting("empresa_nombre", "AzuraCloud"),
+    prisma.movimiento.findMany({
+      where: { id_orden: id, tipo: "ENTRADA" },
+      select: { id_producto: true, cantidad: true },
+    }),
   ]);
   if (!order) return notFound();
   if (!session) return notFound();
 
+  const recibidoPorProducto = new Map<number, number>();
+  for (const m of recepcionesMov) {
+    recibidoPorProducto.set(m.id_producto, (recibidoPorProducto.get(m.id_producto) || 0) + Number(m.cantidad));
+  }
+
+  // Criterios agrupados de los productos de la orden (para evaluación al finalizar)
+  const productIds = order.detalle_orden.map((d) => d.id_producto);
+  const [cats, critCatalog, catCrit, prodCrit, manualVals] = await Promise.all([
+    prisma.categoria.findMany({ select: { id_categoria: true, nombre: true, parent_id: true } }),
+    prisma.criterio_evaluacion.findMany(),
+    prisma.categoria_criterio.findMany(),
+    prisma.producto_criterio.findMany({ where: { id_producto: { in: productIds } } }),
+    prisma.proveedor_producto_criterio.findMany({
+      where: { id_proveedor: order.id_proveedor, id_producto: { in: productIds } },
+      orderBy: { fecha_registro: "desc" },
+    }),
+  ]);
+  const categoriesMap = new Map<number, CategoryNode>(cats.map((c) => [c.id_categoria, { id_categoria: c.id_categoria, nombre: c.nombre, parent_id: c.parent_id }]));
+  const criteriaCatalog = new Map<number, CriterionCatalogItem>(critCatalog.map((c) => [c.id_criterio, {
+    id_criterio: c.id_criterio, codigo: c.codigo, nombre: c.nombre, descripcion: c.descripcion,
+    escala_min: Number(c.escala_min), escala_max: Number(c.escala_max), unidad: c.unidad,
+    direccion: (c.direccion as CriterionDirection) || "MAYOR_MEJOR",
+    tipo_origen: (c.tipo_origen as CriterionOriginType) || "MANUAL",
+    campo_auto: (c.campo_auto as CriterionAutoField | null) || null,
+    activo: c.activo,
+  }]));
+  const categoryCriteria: CategoryCriterionConfig[] = catCrit.map((cc) => ({
+    id_categoria: cc.id_categoria, id_criterio: cc.id_criterio, peso: Number(cc.peso),
+    nivel: (cc.nivel as CriterionLevel) || "MEDIO", obligatorio: cc.obligatorio,
+    valor_minimo_aceptable: cc.valor_minimo_aceptable != null ? Number(cc.valor_minimo_aceptable) : null, activo: cc.activo,
+  }));
+  const productCriteria: ProductCriterionConfig[] = prodCrit.map((pc) => ({
+    id_producto: pc.id_producto, id_criterio: pc.id_criterio, peso: Number(pc.peso),
+    nivel: (pc.nivel as CriterionLevel) || "MEDIO", obligatorio: pc.obligatorio,
+    valor_minimo_aceptable: pc.valor_minimo_aceptable != null ? Number(pc.valor_minimo_aceptable) : null, excluir: pc.excluir, activo: pc.activo,
+  }));
+
+  const groupedCritMap = new Map<number, { id_criterio: number; nombre: string; unidad: string | null; escala_min: number; escala_max: number; descripcion: string | null }>();
+  for (const det of order.detalle_orden) {
+    const eff = resolveEffectiveCriteria({
+      productId: det.id_producto,
+      categoryId: det.producto.id_categoria,
+      categoriesMap,
+      categoryCriteria,
+      productCriteria,
+      criteriaCatalog,
+    });
+    for (const c of eff.criterios) {
+      if (c.tipo_origen !== "MANUAL") continue; // evaluación manual como en proveedores
+      if (!groupedCritMap.has(c.id_criterio)) {
+        groupedCritMap.set(c.id_criterio, {
+          id_criterio: c.id_criterio,
+          nombre: c.nombre,
+          unidad: c.unidad,
+          escala_min: c.escala_min,
+          escala_max: c.escala_max,
+          descripcion: c.descripcion,
+        });
+      }
+    }
+  }
+  const evalCriteria = Array.from(groupedCritMap.values());
+  const lastManualByCrit = new Map<number, number>();
+  for (const mv of manualVals) {
+    if (!lastManualByCrit.has(mv.id_criterio)) lastManualByCrit.set(mv.id_criterio, Number(mv.valor));
+  }
+  const evaluationDone = order.evaluacion.some((e) => e.tipo === "POST_RECEPCION");
+  const evalInitialValues = evalCriteria.map((c) => ({
+    id_criterio: c.id_criterio,
+    valor: lastManualByCrit.has(c.id_criterio) ? lastManualByCrit.get(c.id_criterio)! : null,
+  }));
   const eventos = await prisma.evento.findMany({
     where: { entidad: "orden_compra", entidad_id: String(order.id_orden) },
     include: { usuario: true },
@@ -95,7 +176,13 @@ export default async function OrderDetailPage({ params }: { params: { id: string
               orderId={id}
               numeroOrden={order.numero_orden}
               status={status}
-              detalles={order.detalle_orden.map((d) => ({ id_detalle: Number(d.id_detalle), nombre: d.producto.nombre, cantidad: Number(d.cantidad), id_producto: d.id_producto }))}
+              supplierId={order.id_proveedor}
+              supplierName={order.proveedor.razon_social}
+              productIds={productIds}
+              evalCriteria={evalCriteria}
+              evalInitialValues={evalInitialValues}
+              evaluationDone={evaluationDone}
+              detalles={order.detalle_orden.map((d) => ({ id_detalle: Number(d.id_detalle), nombre: d.producto.nombre, cantidad: Number(d.cantidad), id_producto: d.id_producto, recibida: Math.min(recibidoPorProducto.get(d.id_producto) || 0, Number(d.cantidad)) }))}
               perms={perms}
             />
           </div>
@@ -141,14 +228,18 @@ export default async function OrderDetailPage({ params }: { params: { id: string
                 <tbody className="divide-y divide-slate-100">
                   {order.detalle_orden.map((d) => {
                     const pedida = Number(d.cantidad);
-                    const recibida = status === "RECIBIDA" ? pedida : status === "PARCIALMENTE_RECIBIDA" ? null : 0;
-                    const pendiente = recibida === null ? null : Math.max(pedida - recibida, 0);
+                    const recibida = Math.min(recibidoPorProducto.get(d.id_producto) || 0, pedida);
+                    const pendiente = Math.max(pedida - recibida, 0);
                     return (
                       <tr key={String(d.id_detalle)}>
                         <td className="td">{d.producto.nombre}</td>
                         <td className="td">{pedida}</td>
-                        <td className="td">{recibida === null ? <span className="text-amber-700 font-medium">Parcial</span> : recibida}</td>
-                        <td className="td">{pendiente === null ? <span className="text-amber-700">Pendiente</span> : pendiente}</td>
+                        <td className="td">
+                          <span className={recibida > 0 ? "font-medium text-slate-900" : "text-slate-500"}>{recibida}</span>
+                        </td>
+                        <td className="td">
+                          <span className={pendiente > 0 ? "font-medium text-amber-700" : "text-emerald-700"}>{pendiente}</span>
+                        </td>
                         <td className="td">{money(Number(d.precio_unitario))}</td>
                         <td className="td font-medium text-slate-900">{money(Number(d.subtotal))}</td>
                       </tr>
@@ -157,6 +248,89 @@ export default async function OrderDetailPage({ params }: { params: { id: string
                 </tbody>
               </table>
             </div>
+          </section>
+
+          <section className="card p-6 hidden">
+            <h2 className="text-base font-semibold text-slate-900">Auditoría de selección del suplidor</h2>
+            <p className="mt-1 text-sm text-slate-500">Snapshot de criterios, pesos y puntajes calculados al generar la orden.</p>
+            {(() => {
+              const snap = order.evaluacion_seleccion as null | {
+                puntaje_elegido?: number | null;
+                estado_evaluacion?: string;
+                regla_resumen?: string;
+                motivo_estado?: string;
+                coincide_recomendado?: boolean;
+                ranking_candidatos?: Array<{ id_proveedor: number; razon_social: string; puntajePromedio: number | null; estado: string; apto: boolean }>;
+              };
+              const ev = order.evaluacion[0];
+              if (!snap && !ev) {
+                return <p className="mt-4 text-sm text-slate-500">Esta orden no cuenta con snapshot de evaluación registrado.</p>;
+              }
+              return (
+                <div className="mt-4 space-y-4">
+                  <div className="grid gap-3 sm:grid-cols-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Puntaje obtenido</p>
+                      <p className="mt-1 text-lg font-bold text-[#1f6feb]">
+                        {snap?.puntaje_elegido != null ? `${Number(snap.puntaje_elegido).toFixed(2)} / 100` : ev ? `${Number(ev.puntaje_total).toFixed(2)} / 100` : "N/A"}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Estado de evaluación</p>
+                      <p className="mt-1 font-medium text-slate-900">{snap?.estado_evaluacion || ev?.estado || "COMPLETA"}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Regla aplicada</p>
+                      <p className="mt-1 text-xs text-slate-700">{snap?.regla_resumen || ev?.regla_resumen || "Evaluación por criterios"}</p>
+                    </div>
+                  </div>
+
+                  {ev && ev.evaluacion_detalle.length > 0 && (
+                    <div className="overflow-x-auto rounded-xl border border-slate-200">
+                      <table className="min-w-full text-xs">
+                        <thead className="bg-slate-50/80">
+                          <tr>
+                            <th className="px-3 py-2 text-left font-semibold uppercase text-slate-500">Criterio</th>
+                            <th className="px-3 py-2 text-left font-semibold uppercase text-slate-500">Nivel</th>
+                            <th className="px-3 py-2 text-right font-semibold uppercase text-slate-500">Peso</th>
+                            <th className="px-3 py-2 text-left font-semibold uppercase text-slate-500">Valor fuente</th>
+                            <th className="px-3 py-2 text-right font-semibold uppercase text-slate-500">Norm.</th>
+                            <th className="px-3 py-2 text-right font-semibold uppercase text-slate-500">Aporte</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {ev.evaluacion_detalle.map((d) => (
+                            <tr key={d.id_evaluacion_detalle}>
+                              <td className="px-3 py-2 font-medium text-slate-900">{d.criterio_nombre}</td>
+                              <td className="px-3 py-2 text-slate-600">{d.nivel}{d.obligatorio ? " · Oblig." : ""}</td>
+                              <td className="px-3 py-2 text-right">{Number(d.peso).toFixed(1)}%</td>
+                              <td className="px-3 py-2 text-slate-700">
+                                {d.faltante ? "Faltante" : `${Number(d.valor_bruto ?? 0)} (${d.fuente})`}
+                              </td>
+                              <td className="px-3 py-2 text-right">{Number(d.valor_normalizado).toFixed(2)}</td>
+                              <td className="px-3 py-2 text-right font-semibold text-slate-900">{Number(d.aporte).toFixed(2)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {snap?.ranking_candidatos && snap.ranking_candidatos.length > 0 && (
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">Candidatos evaluados en ese momento</p>
+                      <div className="flex flex-wrap gap-2">
+                        {snap.ranking_candidatos.map((c) => (
+                          <span key={c.id_proveedor} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs ring-1 ring-inset ${c.id_proveedor === order.id_proveedor ? "bg-[#1f6feb]/10 text-[#1f6feb] ring-[#1f6feb]/30 font-semibold" : "bg-slate-50 text-slate-700 ring-slate-200"}`}>
+                            {c.razon_social}: {c.puntajePromedio != null ? `${c.puntajePromedio.toFixed(2)} / 100` : c.estado}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </section>
 
           <section className="card p-6">

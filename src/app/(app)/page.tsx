@@ -2,57 +2,59 @@ import Link from "next/link";
 import { AlertTriangle, ArrowRight, Clock3, ShoppingCart, DollarSign } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { money, fmtDate, statusTone } from "@/lib/format";
+import { getSetting } from "@/lib/settings";
+import { evaluateProductsFromDb } from "@/lib/scoring-server";
 import { DashboardAlerts } from "./dashboard-alerts";
 
 export const dynamic = "force-dynamic";
 
-type LowStockRow = { id_producto: number; id_almacen: number; producto: string; existencia: number | string; cantidad_en_transito: number | string; punto_reorden: number | string; stock_maximo: number | string };
+type LowStockRow = {
+  id_producto: number;
+  id_almacen: number;
+  producto: string;
+  existencia: number | string;
+  cantidad_en_transito: number | string;
+  punto_reorden: number | string;
+  stock_maximo: number | string;
+};
 
 export default async function Dashboard() {
-  const [lowStock, lowStockCount, pending, inTransit, received, recentOrders, salesTotal] = await Promise.all([
-    prisma.$queryRaw<LowStockRow[]>`SELECT i.id_producto, i.id_almacen, p.nombre as producto, i.existencia, i.cantidad_en_transito, i.punto_reorden, i.stock_maximo
-      FROM inventario i JOIN producto p ON p.id_producto=i.id_producto
-      WHERE (i.existencia + i.cantidad_en_transito) <= i.punto_reorden
-      ORDER BY (i.existencia + i.cantidad_en_transito) ASC
-      LIMIT 8`,
-    prisma.$queryRaw<{ total: bigint }[]>`SELECT COUNT(*) as total FROM inventario WHERE (existencia + cantidad_en_transito) <= punto_reorden`,
-    prisma.orden_compra.count({ where: { estado: "PENDIENTE" } }),
-    prisma.orden_compra.count({ where: { estado: { in: ["ENVIADA", "CONFIRMADA", "PARCIALMENTE_RECIBIDA"] } } }),
-    prisma.orden_compra.count({ where: { estado: "RECIBIDA" } }),
-    prisma.orden_compra.findMany({
-      include: { proveedor: true, detalle_orden: { include: { producto: true } } },
-      orderBy: { fecha_creacion: "desc" },
-      take: 6,
-    }),
-    prisma.factura.aggregate({ _sum: { total: true }, where: { estado: "PAGADA" } }),
-  ]);
-  const lowCount = Number(lowStockCount[0]?.total || 0);
+  const [lowStock, lowStockCount, pending, inTransit, received, recentOrders, salesTotal, empresaNombre] =
+    await Promise.all([
+      prisma.$queryRaw<LowStockRow[]>`SELECT i.id_producto, i.id_almacen, p.nombre as producto, i.existencia, i.cantidad_en_transito, i.punto_reorden, i.stock_maximo
+        FROM inventario i JOIN producto p ON p.id_producto=i.id_producto
+        WHERE (i.existencia + i.cantidad_en_transito) <= i.punto_reorden
+        ORDER BY (i.existencia + i.cantidad_en_transito) ASC
+        LIMIT 8`,
+      prisma.$queryRaw<{ total: bigint }[]>`SELECT COUNT(*) as total FROM inventario WHERE (existencia + cantidad_en_transito) <= punto_reorden`,
+      prisma.orden_compra.count({ where: { estado: "PENDIENTE" } }),
+      prisma.orden_compra.count({ where: { estado: { in: ["ENVIADA", "CONFIRMADA", "PARCIALMENTE_RECIBIDA"] } } }),
+      prisma.orden_compra.count({ where: { estado: "RECIBIDA" } }),
+      prisma.orden_compra.findMany({
+        include: { proveedor: true, detalle_orden: { include: { producto: true } } },
+        orderBy: { fecha_creacion: "desc" },
+        take: 6,
+      }),
+      prisma.factura.aggregate({ _sum: { total: true }, where: { estado: "PAGADA" } }),
+      getSetting("empresa_nombre", "AzuraCloud"),
+    ]);
 
+  const lowCount = Number(lowStockCount[0]?.total || 0);
   const lowIds = lowStock.map((r) => Number(r.id_producto));
-  const offers = lowIds.length > 0
-    ? await prisma.proveedor_producto.findMany({
-        where: { id_producto: { in: lowIds }, activo: true, proveedor: { activo: true } },
-        include: { proveedor: { select: { razon_social: true, evaluacion: { orderBy: { fecha_evaluacion: "desc" }, take: 1, select: { puntaje_total: true } } } } },
-      })
-    : [];
+  const evalSummaries = lowIds.length > 0 ? await evaluateProductsFromDb(lowIds) : [];
+  const evalMap = new Map(evalSummaries.map((s) => [s.id_producto, s]));
 
   const alertRows = lowStock.map((item) => {
-    const proveedores = offers
-      .filter((o) => o.id_producto === Number(item.id_producto))
-      .map((o) => ({
-        id_proveedor: o.id_proveedor,
-        proveedor: o.proveedor.razon_social,
-        puntaje: o.proveedor.evaluacion[0] ? Number(o.proveedor.evaluacion[0].puntaje_total) : 0,
-      }))
-      .sort((a, b) => b.puntaje - a.puntaje || a.proveedor.localeCompare(b.proveedor));
+    const idProd = Number(item.id_producto);
+    const summary = evalMap.get(idProd) || null;
     return {
-      id_producto: Number(item.id_producto),
+      id_producto: idProd,
       producto: item.producto,
       existencia: Number(item.existencia),
       transito: Number(item.cantidad_en_transito),
       punto_reorden: Number(item.punto_reorden),
       stock_maximo: Number(item.stock_maximo),
-      proveedores,
+      summary,
     };
   });
 
@@ -69,7 +71,7 @@ export default async function Dashboard() {
         <div>
           <p className="text-sm font-medium text-[#1f6feb]">Resumen operativo</p>
           <h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900">Panel de control</h1>
-          <p className="mt-2 text-sm text-slate-500">Estado general del negocio y reabastecimiento de Isneli.</p>
+          <p className="mt-2 text-sm text-slate-500">Estado general del negocio y reabastecimiento ({empresaNombre}).</p>
         </div>
         <Link href="/ordenes/nueva" className="btn btn-primary">
           <ShoppingCart size={16} />
@@ -137,7 +139,11 @@ export default async function Dashboard() {
                   </tr>
                 ))}
                 {recentOrders.length === 0 && (
-                  <tr><td className="td py-8 text-center text-slate-500" colSpan={4}>No hay órdenes registradas.</td></tr>
+                  <tr>
+                    <td className="td py-8 text-center text-slate-500" colSpan={4}>
+                      No hay órdenes registradas.
+                    </td>
+                  </tr>
                 )}
               </tbody>
             </table>

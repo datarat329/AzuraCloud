@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { money } from "@/lib/format";
+import { evaluateProductsFromDb } from "@/lib/scoring-server";
 import { InventarioClient } from "./inventario-client";
 
 export const dynamic = "force-dynamic";
@@ -12,20 +13,20 @@ function estadoInv(existencia: number, disponible: number, reorden: number) {
 }
 
 export default async function InventoryPage() {
-  const [items, lastMovs, offers] = await Promise.all([
+  const [items, lastMovs, evalSummaries] = await Promise.all([
     prisma.inventario.findMany({
       include: { producto: { include: { categoria: true } }, almacen: true },
       orderBy: [{ producto: { nombre: "asc" } }],
     }),
     prisma.movimiento.findMany({ orderBy: { fecha: "desc" }, take: 500 }),
-    prisma.proveedor_producto.findMany({
-      where: { activo: true, proveedor: { activo: true } },
-      include: { proveedor: { select: { razon_social: true, evaluacion: { orderBy: { fecha_evaluacion: "desc" }, take: 1, select: { puntaje_total: true } } } } },
-    }),
+    evaluateProductsFromDb(),
   ]);
 
   const lastMovMap = new Map<number, Date>();
-  for (const m of lastMovs) { if (!lastMovMap.has(m.id_producto)) lastMovMap.set(m.id_producto, m.fecha); }
+  for (const m of lastMovs) {
+    if (!lastMovMap.has(m.id_producto)) lastMovMap.set(m.id_producto, m.fecha);
+  }
+  const evalMap = new Map(evalSummaries.map((s) => [s.id_producto, s]));
 
   const rows = items.map((item) => {
     const existencia = Number(item.existencia);
@@ -35,20 +36,14 @@ export default async function InventoryPage() {
     const est = estadoInv(existencia, disponible, reorden);
     const valor = existencia * Number(item.producto.costo_estandar);
     const lastMov = lastMovMap.get(item.id_producto) || null;
-    const proveedores = offers
-      .filter((o) => o.id_producto === item.id_producto)
-      .map((o) => ({
-        id_proveedor: o.id_proveedor,
-        proveedor: o.proveedor.razon_social,
-        puntaje: o.proveedor.evaluacion[0] ? Number(o.proveedor.evaluacion[0].puntaje_total) : 0,
-      }))
-      .sort((a, b) => b.puntaje - a.puntaje || a.proveedor.localeCompare(b.proveedor));
+    const summary = evalMap.get(item.id_producto) || null;
+
     return {
       key: `${item.id_producto}-${item.id_almacen}`,
       id_producto: item.id_producto,
       nombre: item.producto.nombre,
       codigo: item.producto.codigo,
-      categoria: item.producto.categoria.nombre,
+      categoria: summary?.cadenaCategorias.join(" > ") || item.producto.categoria.nombre,
       almacen: item.almacen.nombre,
       existencia,
       transito,
@@ -59,7 +54,7 @@ export default async function InventoryPage() {
       estadoKey: est.key,
       ultimoMovimiento: lastMov ? lastMov.toLocaleDateString("es-DO") : "",
       valor,
-      proveedores,
+      summary,
     };
   });
 
@@ -85,7 +80,7 @@ export default async function InventoryPage() {
         estadoTone: r.estadoTone,
         estadoKey: r.estadoKey,
         ultimoMovimiento: r.ultimoMovimiento,
-        proveedores: r.proveedores,
+        summary: r.summary,
       }))}
       total={total}
       enReorden={enReorden}

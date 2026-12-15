@@ -539,6 +539,14 @@ export async function receiveOrder(formData: FormData) {
   if (!order) throw new Error("Orden no encontrada");
   if (!["ENVIADA", "CONFIRMADA", "PARCIALMENTE_RECIBIDA"].includes(order.estado)) throw new Error("Estado no permite recepción");
 
+  const prevMovs = await prisma.movimiento.findMany({
+    where: { id_orden: id, tipo: "ENTRADA" },
+    select: { id_producto: true, cantidad: true },
+  });
+  const recibidoPrevio = new Map<number, number>();
+  for (const m of prevMovs) recibidoPrevio.set(m.id_producto, (recibidoPrevio.get(m.id_producto) || 0) + Number(m.cantidad));
+
+  let newStatus: string = order.estado;
   await prisma.$transaction(async (tx) => {
     let allComplete = true;
     let anyReceived = false;
@@ -546,9 +554,20 @@ export async function receiveOrder(formData: FormData) {
       const d = order.detalle_orden[i];
       const idx = detalleIds.indexOf(Number(d.id_detalle));
       const qty = idx >= 0 ? (cantidades[idx] || 0) : 0;
-      if (qty <= 0) { allComplete = false; continue; }
+      const pedida = num(d.cantidad);
+      const yaRecibida = recibidoPrevio.get(d.id_producto) || 0;
+      const pendiente = Math.max(pedida - yaRecibida, 0);
+
+      if (qty < 0) throw new Error("La cantidad recibida no puede ser negativa");
+      if (qty > pendiente) {
+        throw new Error(`La cantidad recibida supera lo pendiente (${pendiente}).`);
+      }
+
+      const recibidaAcumulada = yaRecibida + qty;
+      if (recibidaAcumulada < pedida) allComplete = false;
+      if (qty <= 0) continue;
+
       anyReceived = true;
-      if (qty < num(d.cantidad)) allComplete = false;
 
       const inv = await tx.inventario.findFirst({ where: { id_producto: d.id_producto } });
       const almacenId = inv?.id_almacen ?? 1;
@@ -574,7 +593,7 @@ export async function receiveOrder(formData: FormData) {
       await tx.movimiento.create({ data: { id_producto: d.id_producto, id_almacen: almacenId, id_lote: loteId, id_usuario: user.id, id_orden: id, tipo: "ENTRADA", cantidad: new Prisma.Decimal(qty), documento: order.numero_orden, motivo: "Recepción de orden de compra", observaciones: `Lote ${numeroLote}` } });
     }
     if (!anyReceived) throw new Error("Debe indicar al menos una cantidad recibida");
-    const newStatus = allComplete ? "RECIBIDA" : "PARCIALMENTE_RECIBIDA";
+    newStatus = allComplete ? "RECIBIDA" : "PARCIALMENTE_RECIBIDA";
     await tx.orden_compra.update({ where: { id_orden: id }, data: { estado: newStatus } });
   });
 
@@ -585,6 +604,7 @@ export async function receiveOrder(formData: FormData) {
   revalidatePath("/inventario");
   revalidatePath("/bitacora");
   revalidatePath("/");
+  return { estado: (updated?.estado || newStatus) as string };
 }
 
 export async function cancelOrder(formData: FormData) {

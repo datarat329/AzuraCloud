@@ -4,9 +4,12 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, PackageCheck, XCircle, X } from "lucide-react";
 import { confirmOrder, receiveOrder, cancelOrder, approveOrder, rejectOrder } from "@/lib/actions/core";
+import { saveOrderSupplierEvaluation } from "@/lib/actions/criteria";
 
-type Detail = { id_detalle: number | bigint; nombre: string; cantidad: number; id_producto: number };
+type Detail = { id_detalle: number | bigint; nombre: string; cantidad: number; id_producto: number; recibida: number };
 type Perms = { canApprove: boolean; canConfirm: boolean; canReceive: boolean; canCancel: boolean };
+type EvalCriterion = { id_criterio: number; nombre: string; unidad: string | null; escala_min: number; escala_max: number; descripcion: string | null };
+type EvalInitial = { id_criterio: number; valor: number | null };
 
 function Modal({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: React.ReactNode }) {
   if (!open) return null;
@@ -24,17 +27,53 @@ function Modal({ open, title, onClose, children }: { open: boolean; title: strin
   );
 }
 
-export function OrderActions({ orderId, numeroOrden, detalles, perms, status }: { orderId: number; numeroOrden: string; detalles: Detail[]; perms: Perms; status: string }) {
+export function OrderActions({
+  orderId,
+  numeroOrden,
+  detalles,
+  perms,
+  status,
+  supplierId,
+  supplierName,
+  productIds,
+  evalCriteria,
+  evalInitialValues,
+  evaluationDone,
+}: {
+  orderId: number;
+  numeroOrden: string;
+  detalles: Detail[];
+  perms: Perms;
+  status: string;
+  supplierId: number;
+  supplierName: string;
+  productIds: number[];
+  evalCriteria: EvalCriterion[];
+  evalInitialValues: EvalInitial[];
+  evaluationDone: boolean;
+}) {
   const router = useRouter();
-  const [modal, setModal] = useState<null | "approve" | "confirm" | "receive" | "cancel">(null);
+  const [modal, setModal] = useState<null | "approve" | "confirm" | "receive" | "cancel" | "eval">(null);
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
+  const [evalDone, setEvalDone] = useState(evaluationDone);
+  const [evalValues, setEvalValues] = useState<Record<number, string>>(() => {
+    const m: Record<number, string> = {};
+    for (const v of evalInitialValues) m[v.id_criterio] = v.valor === null || v.valor === undefined ? "" : String(v.valor);
+    return m;
+  });
 
-  const run = (fn: (fd: FormData) => Promise<void>, fd: FormData) => {
+  const run = (fn: (fd: FormData) => Promise<unknown>, fd: FormData, after?: (res: unknown) => void) => {
     setError("");
     start(async () => {
-      try { await fn(fd); setModal(null); router.refresh(); }
-      catch (e: unknown) { setError(e instanceof Error ? e.message : "Error al procesar la acción"); }
+      try {
+        const res = await fn(fd);
+        setModal(null);
+        router.refresh();
+        after?.(res);
+      } catch (e: unknown) {
+        setError(e instanceof Error ? e.message : "Error al procesar la acción");
+      }
     });
   };
 
@@ -48,9 +87,12 @@ export function OrderActions({ orderId, numeroOrden, detalles, perms, status }: 
       <div className="flex flex-wrap gap-2">
         {showApprove && <button className="btn btn-primary" onClick={() => setModal("approve")}>Aprobar / Rechazar</button>}
         {showConfirm && <button className="btn btn-primary" onClick={() => setModal("confirm")}><CheckCircle2 size={16} /> Marcar como confirmada</button>}
-        {showReceive && <button className="btn btn-secondary" onClick={() => setModal("receive")}><PackageCheck size={16} /> Registrar recepción</button>}
+        {showReceive && <button className="btn btn-secondary" onClick={() => { setError(""); setModal("receive"); }}><PackageCheck size={16} /> Registrar recepción</button>}
         {showCancel && <button className="btn btn-danger" onClick={() => setModal("cancel")}><XCircle size={16} /> Cancelar orden</button>}
-        {!showApprove && !showConfirm && !showReceive && !showCancel && (
+        {status === "RECIBIDA" && evalCriteria.length > 0 && perms.canConfirm && !evalDone && (
+          <button className="btn btn-secondary" onClick={() => { setError(""); setModal("eval"); }}>Evaluar suplidor</button>
+        )}
+        {!showApprove && !showConfirm && !showReceive && !showCancel && !(status === "RECIBIDA" && evalCriteria.length > 0 && perms.canConfirm) && (
           <span className="text-sm text-slate-500">No hay acciones disponibles para tu rol o el estado actual.</span>
         )}
       </div>
@@ -88,25 +130,106 @@ export function OrderActions({ orderId, numeroOrden, detalles, perms, status }: 
       </Modal>
 
       <Modal open={modal === "receive"} title="Registrar recepción de mercancía" onClose={() => setModal(null)}>
-        <p className="text-sm text-slate-600 mb-4">Registra cantidades recibidas y número de lote. Puede ser parcial o total.</p>
+        <p className="text-sm text-slate-600 mb-4">Registra las cantidades recibidas. Solo puedes ingresar lo pendiente por cada producto.</p>
         {error && <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div>}
-        <form action={(fd) => run(receiveOrder, fd)} className="space-y-4">
+        <form
+          action={(fd) =>
+            run(receiveOrder, fd, (res) => {
+              const r = res as { estado?: string } | void;
+              if (r && r.estado === "RECIBIDA" && evalCriteria.length > 0 && !evalDone) {
+                setModal("eval");
+              }
+            })
+          }
+          className="space-y-4"
+        >
           <input type="hidden" name="id_orden" value={orderId} />
-          {detalles.map((d) => (
-            <div key={String(d.id_detalle)} className="grid gap-3 rounded-xl border border-slate-100 bg-slate-50 p-4 md:grid-cols-3">
-              <div className="md:col-span-3 text-sm font-medium text-slate-900">{d.nombre} <span className="text-slate-500">(pedido: {d.cantidad})</span></div>
-              <input type="hidden" name="id_detalle" value={String(d.id_detalle)} />
-              <div>
-                <label className="label">Cantidad recibida</label>
-                <input name="cantidad_recibida" type="number" min="0" step="0.001" defaultValue={d.cantidad} className="input" />
+          {detalles.filter((d) => Math.max(Number(d.cantidad) - Number(d.recibida || 0), 0) > 0).map((d) => {
+            const pendiente = Math.max(Number(d.cantidad) - Number(d.recibida || 0), 0);
+            return (
+              <div key={String(d.id_detalle)} className="grid gap-3 rounded-xl border border-slate-100 bg-slate-50 p-4 md:grid-cols-3">
+                <div className="md:col-span-3 text-sm font-medium text-slate-900">
+                  {d.nombre}
+                  <span className="text-slate-500"> (pedido: {d.cantidad} / recibido: {d.recibida} / pendiente: {pendiente})</span>
+                </div>
+                <input type="hidden" name="id_detalle" value={String(d.id_detalle)} />
+                <div>
+                  <label className="label">Cantidad recibida</label>
+                  <input
+                    name="cantidad_recibida"
+                    type="number"
+                    min="0"
+                    max={pendiente}
+                    step="0.001"
+                    defaultValue={pendiente}
+                    className="input"
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="label">Número de lote</label>
+                  <input name="numero_lote" className="input" defaultValue={`LOT-${numeroOrden}-${d.id_producto}`} />
+                </div>
               </div>
-              <div className="md:col-span-2">
-                <label className="label">Número de lote</label>
-                <input name="numero_lote" className="input" defaultValue={`LOT-${numeroOrden}-${d.id_producto}`} />
-              </div>
+            );
+          })}
+          {detalles.every((d) => Math.max(Number(d.cantidad) - Number(d.recibida || 0), 0) <= 0) ? (
+            <p className="text-sm text-slate-500">No hay productos pendientes por recibir.</p>
+          ) : (
+            <button className="btn btn-primary" type="submit" disabled={pending}>{pending ? "Procesando..." : "Registrar recepción"}</button>
+          )}
+        </form>
+      </Modal>
+
+      <Modal open={modal === "eval"} title="Evaluar suplidor" onClose={() => setModal(null)}>
+        <p className="text-sm text-slate-600 mb-4">
+          Orden finalizada. Evalúa al suplidor <span className="font-medium text-slate-900">{supplierName}</span>. Los criterios mostrados son los aplicables a los productos de la orden (sin repetir) y el valor se aplicará a cada producto.
+        </p>
+        {evalDone && <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">Esta orden ya tiene una evaluación registrada.</div>}
+        {error && <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div>}
+        <form
+          action={(fd) => {
+            fd.set("id_orden", String(orderId));
+            fd.set("id_proveedor", String(supplierId));
+            fd.set("product_ids", productIds.join(","));
+            const items = evalCriteria.map((c) => {
+              const raw = evalValues[c.id_criterio];
+              return { id_criterio: c.id_criterio, valor: raw === "" ? null : Number(raw), fuente: "MANUAL", nota: "Evaluación al finalizar orden" };
+            });
+            fd.set("items", JSON.stringify(items));
+            run(saveOrderSupplierEvaluation, fd, () => setEvalDone(true));
+          }}
+          className="space-y-4"
+        >
+          {evalCriteria.length === 0 ? (
+            <p className="text-sm text-slate-500">No hay criterios manuales configurados para los productos de esta orden.</p>
+          ) : (
+            <div className="space-y-3">
+              {evalCriteria.map((c) => (
+                <div key={c.id_criterio} className="grid gap-2 rounded-xl border border-slate-100 bg-slate-50 p-4 sm:grid-cols-[1fr_180px] sm:items-center">
+                  <div>
+                    <p className="text-sm font-medium text-slate-900">{c.nombre}</p>
+                    <p className="text-xs text-slate-500">
+                      Escala {c.escala_min} - {c.escala_max}{c.unidad ? ` ${c.unidad}` : ""}
+                    </p>
+                  </div>
+                  <input
+                    type="number"
+                    min={c.escala_min}
+                    max={c.escala_max}
+                    step="0.01"
+                    className="input"
+                    value={evalValues[c.id_criterio] ?? ""}
+                    onChange={(e) => setEvalValues((prev) => ({ ...prev, [c.id_criterio]: e.target.value }))}
+                    placeholder="Valor"
+                  />
+                </div>
+              ))}
             </div>
-          ))}
-          <button className="btn btn-primary" type="submit" disabled={pending}>{pending ? "Procesando..." : "Registrar recepción"}</button>
+          )}
+          <div className="flex items-center justify-end gap-3">
+            <button type="button" className="btn btn-secondary" onClick={() => setModal(null)}>Omitir</button>
+            <button type="submit" className="btn btn-primary" disabled={pending || evalCriteria.length === 0 || evalDone}>{pending ? "Guardando..." : "Guardar evaluación"}</button>
+          </div>
         </form>
       </Modal>
 

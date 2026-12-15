@@ -88,18 +88,22 @@ export type Permission =
   | "inventario.ajustar"
   | "productos.ver"
   | "productos.editar"
+  | "categorias.editar"
   | "proveedores.ver"
   | "proveedores.editar"
+  | "proveedores.evaluar"
+  | "criterios.ver"
+  | "criterios.editar"
   | "config.ver"
   | "usuarios.ver";
 
 const ROLE_PERMS: Record<string, Permission[] | ["*"]> = {
   "ADMINISTRADOR": ["*"],
   "GERENTE GENERAL": ["*"],
-  "JEFE DE COMPRAS": ["ordenes.ver","ordenes.crear","ordenes.confirmar","ordenes.recibir","ventas.ver","inventario.ver","productos.ver","proveedores.ver"],
-  "ALMACENISTA": ["ordenes.ver","ordenes.recibir","inventario.ver","productos.ver","ventas.ver","proveedores.ver"],
-  "CAJERO": ["ventas.ver","ventas.crear","productos.ver"],
-  "MESERO": ["ventas.ver","ventas.crear","productos.ver"],
+  "JEFE DE COMPRAS": ["ordenes.ver", "ordenes.crear", "ordenes.confirmar", "ordenes.recibir", "ventas.ver", "inventario.ver", "productos.ver", "proveedores.ver", "proveedores.evaluar", "criterios.ver", "criterios.editar"],
+  "ALMACENISTA": ["ordenes.ver", "ordenes.recibir", "inventario.ver", "productos.ver", "ventas.ver", "proveedores.ver", "criterios.ver"],
+  "CAJERO": ["ventas.ver", "ventas.crear", "productos.ver"],
+  "MESERO": ["ventas.ver", "ventas.crear", "productos.ver"],
   "COCINA": ["productos.ver"],
 };
 

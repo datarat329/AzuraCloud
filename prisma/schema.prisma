@@ -24,12 +24,91 @@ model almacen {
 
 /// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
 model categoria {
-  id_categoria   Int        @id @default(autoincrement())
-  nombre         String     @unique(map: "nombre") @db.VarChar(80)
-  descripcion    String?    @db.VarChar(255)
-  activo         Boolean
-  fecha_registro DateTime   @default(now()) @db.DateTime(0)
-  producto       producto[]
+  id_categoria       Int                  @id @default(autoincrement())
+  nombre             String               @unique(map: "nombre") @db.VarChar(80)
+  descripcion        String?              @db.VarChar(255)
+  activo             Boolean
+  fecha_registro     DateTime             @default(now()) @db.DateTime(0)
+  parent_id          Int?
+  parent             categoria?           @relation("CategoriaJerarquia", fields: [parent_id], references: [id_categoria], onDelete: SetNull, map: "fk_categoria_parent")
+  subcategorias      categoria[]          @relation("CategoriaJerarquia")
+  categoria_criterio categoria_criterio[]
+  producto           producto[]
+
+  @@index([parent_id], map: "idx_categoria_parent")
+}
+
+model criterio_evaluacion {
+  id_criterio                 Int                           @id @default(autoincrement())
+  codigo                      String                        @unique(map: "uq_criterio_codigo") @db.VarChar(50)
+  nombre                      String                        @db.VarChar(100)
+  descripcion                 String?                       @db.VarChar(255)
+  escala_min                  Decimal                       @default(0.00) @db.Decimal(10, 2)
+  escala_max                  Decimal                       @default(100.00) @db.Decimal(10, 2)
+  unidad                      String?                       @db.VarChar(30)
+  direccion                   String                        @default("MAYOR_MEJOR") @db.VarChar(20)
+  tipo_origen                 String                        @default("MANUAL") @db.VarChar(20)
+  campo_auto                  String?                       @db.VarChar(40)
+  activo                      Boolean                       @default(true)
+  fecha_registro              DateTime                      @default(now()) @db.DateTime(0)
+  categoria_criterio          categoria_criterio[]
+  producto_criterio           producto_criterio[]
+  proveedor_producto_criterio proveedor_producto_criterio[]
+  evaluacion_detalle          evaluacion_detalle[]
+}
+
+model categoria_criterio {
+  id_categoria_criterio  Int                 @id @default(autoincrement())
+  id_categoria           Int
+  id_criterio            Int
+  peso                   Decimal             @db.Decimal(5, 2)
+  nivel                  String              @default("MEDIO") @db.VarChar(20)
+  obligatorio            Boolean             @default(false)
+  valor_minimo_aceptable Decimal?            @db.Decimal(10, 2)
+  activo                 Boolean             @default(true)
+  fecha_actualizacion    DateTime            @default(now()) @db.DateTime(0)
+  categoria              categoria           @relation(fields: [id_categoria], references: [id_categoria], onDelete: Cascade, map: "fk_cat_crit_categoria")
+  criterio               criterio_evaluacion @relation(fields: [id_criterio], references: [id_criterio], onDelete: Cascade, map: "fk_cat_crit_criterio")
+
+  @@unique([id_categoria, id_criterio], map: "uq_categoria_criterio")
+  @@index([id_criterio], map: "fk_cat_crit_criterio")
+}
+
+model producto_criterio {
+  id_producto_criterio   Int                 @id @default(autoincrement())
+  id_producto            Int
+  id_criterio            Int
+  peso                   Decimal             @db.Decimal(5, 2)
+  nivel                  String              @default("MEDIO") @db.VarChar(20)
+  obligatorio            Boolean             @default(false)
+  valor_minimo_aceptable Decimal?            @db.Decimal(10, 2)
+  excluir                Boolean             @default(false)
+  activo                 Boolean             @default(true)
+  fecha_actualizacion    DateTime            @default(now()) @db.DateTime(0)
+  producto               producto            @relation(fields: [id_producto], references: [id_producto], onDelete: Cascade, map: "fk_prod_crit_producto")
+  criterio               criterio_evaluacion @relation(fields: [id_criterio], references: [id_criterio], onDelete: Cascade, map: "fk_prod_crit_criterio")
+
+  @@unique([id_producto, id_criterio], map: "uq_producto_criterio")
+  @@index([id_criterio], map: "fk_prod_crit_criterio")
+}
+
+model proveedor_producto_criterio {
+  id_valor           Int                 @id @default(autoincrement())
+  id_proveedor       Int
+  id_producto        Int
+  id_criterio        Int
+  valor              Decimal             @db.Decimal(12, 2)
+  fuente             String              @default("MANUAL") @db.VarChar(30)
+  nota               String?             @db.VarChar(255)
+  id_usuario         Int?
+  fecha_registro     DateTime            @default(now()) @db.DateTime(0)
+  proveedor_producto proveedor_producto  @relation(fields: [id_proveedor, id_producto], references: [id_proveedor, id_producto], onDelete: Cascade, map: "fk_ppc_oferta")
+  criterio           criterio_evaluacion @relation(fields: [id_criterio], references: [id_criterio], onDelete: Cascade, map: "fk_ppc_criterio")
+  usuario            usuario?            @relation(fields: [id_usuario], references: [id_usuario], onDelete: SetNull, map: "fk_ppc_usuario")
+
+  @@unique([id_proveedor, id_producto, id_criterio], map: "uq_prov_prod_crit")
+  @@index([id_criterio], map: "fk_ppc_criterio")
+  @@index([id_usuario], map: "fk_ppc_usuario")
 }
 
 /// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
@@ -95,21 +174,52 @@ model detalle_orden {
 
 /// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
 model evaluacion {
-  id_evaluacion        Int          @id @default(autoincrement())
-  id_orden             Int
+  id_evaluacion        Int                  @id @default(autoincrement())
+  id_orden             Int?
   id_proveedor         Int
-  puntaje_precio       Decimal      @db.Decimal(6, 2)
-  puntaje_cumplimiento Decimal      @db.Decimal(6, 2)
-  puntaje_tiempo       Decimal      @db.Decimal(6, 2)
-  puntaje_calidad      Decimal      @db.Decimal(6, 2)
-  puntaje_total        Decimal      @db.Decimal(6, 2)
-  fecha_evaluacion     DateTime     @default(now()) @db.DateTime(0)
-  orden_compra         orden_compra @relation(fields: [id_orden], references: [id_orden], onDelete: Cascade, map: "fk_evaluacion_id_orden")
-  proveedor            proveedor    @relation(fields: [id_proveedor], references: [id_proveedor], map: "fk_evaluacion_id_proveedor")
+  id_producto          Int?
+  tipo                 String               @default("ORDEN") @db.VarChar(20)
+  estado               String               @default("COMPLETA") @db.VarChar(30)
+  regla_resumen        String?              @db.VarChar(255)
+  observaciones        String?              @db.VarChar(255)
+  snapshot_json        Json?
+  puntaje_precio       Decimal?             @db.Decimal(6, 2)
+  puntaje_cumplimiento Decimal?             @db.Decimal(6, 2)
+  puntaje_tiempo       Decimal?             @db.Decimal(6, 2)
+  puntaje_calidad      Decimal?             @db.Decimal(6, 2)
+  puntaje_total        Decimal              @db.Decimal(6, 2)
+  fecha_evaluacion     DateTime             @default(now()) @db.DateTime(0)
+  orden_compra         orden_compra?        @relation(fields: [id_orden], references: [id_orden], onDelete: Cascade, map: "fk_evaluacion_id_orden")
+  proveedor            proveedor            @relation(fields: [id_proveedor], references: [id_proveedor], map: "fk_evaluacion_id_proveedor")
+  producto             producto?            @relation(fields: [id_producto], references: [id_producto], onDelete: SetNull, map: "fk_evaluacion_id_producto")
+  evaluacion_detalle   evaluacion_detalle[]
 
   @@index([id_orden], map: "fk_evaluacion_id_orden")
   @@index([id_proveedor], map: "fk_evaluacion_id_proveedor")
+  @@index([id_producto], map: "fk_evaluacion_id_producto")
   @@index([puntaje_total], map: "idx_eval_puntaje")
+}
+
+model evaluacion_detalle {
+  id_evaluacion_detalle Int                  @id @default(autoincrement())
+  id_evaluacion         Int
+  id_criterio           Int?
+  id_producto           Int?
+  criterio_nombre       String               @db.VarChar(100)
+  direccion             String               @db.VarChar(20)
+  peso                  Decimal              @db.Decimal(5, 2)
+  nivel                 String               @db.VarChar(20)
+  obligatorio           Boolean              @default(false)
+  valor_bruto           Decimal?             @db.Decimal(12, 2)
+  valor_normalizado     Decimal              @db.Decimal(6, 2)
+  aporte                Decimal              @db.Decimal(6, 2)
+  fuente                String               @db.VarChar(80)
+  faltante              Boolean              @default(false)
+  evaluacion            evaluacion           @relation(fields: [id_evaluacion], references: [id_evaluacion], onDelete: Cascade, map: "fk_eval_det_evaluacion")
+  criterio              criterio_evaluacion? @relation(fields: [id_criterio], references: [id_criterio], onDelete: SetNull, map: "fk_eval_det_criterio")
+
+  @@index([id_evaluacion], map: "fk_eval_det_evaluacion")
+  @@index([id_criterio], map: "fk_eval_det_criterio")
 }
 
 /// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
@@ -270,6 +380,7 @@ model orden_compra {
   fecha_aprobacion                                 DateTime?       @db.DateTime(0)
   fecha_envio                                      DateTime?       @db.DateTime(0)
   observaciones                                    String?         @db.VarChar(255)
+  evaluacion_seleccion                             Json?
   detalle_orden                                    detalle_orden[]
   evaluacion                                       evaluacion[]
   factura                                          factura[]
@@ -369,10 +480,12 @@ model producto {
   id_proveedor_principal Int?
   detalle_factura        detalle_factura[]
   detalle_orden          detalle_orden[]
+  evaluacion             evaluacion[]
   inventario             inventario[]
   lote                   lote[]
   movimiento             movimiento[]
   categoria              categoria            @relation(fields: [id_categoria], references: [id_categoria], map: "fk_producto_id_categoria")
+  producto_criterio      producto_criterio[]
   proveedor_producto     proveedor_producto[]
 
   @@index([id_categoria], map: "fk_producto_id_categoria")
@@ -407,9 +520,10 @@ model proveedor_producto {
   tiempo_entrega_dias    Int
   cantidad_minima_pedido Decimal   @db.Decimal(12, 3)
   vigencia_desde         DateTime  @db.Date
-  activo                 Boolean
-  producto               producto  @relation(fields: [id_producto], references: [id_producto], onDelete: Cascade, map: "fk_proveedor_producto_id_producto")
-  proveedor              proveedor @relation(fields: [id_proveedor], references: [id_proveedor], onDelete: Cascade, map: "fk_proveedor_producto_id_proveedor")
+  activo                      Boolean
+  producto                    producto                      @relation(fields: [id_producto], references: [id_producto], onDelete: Cascade, map: "fk_proveedor_producto_id_producto")
+  proveedor                   proveedor                     @relation(fields: [id_proveedor], references: [id_proveedor], onDelete: Cascade, map: "fk_proveedor_producto_id_proveedor")
+  proveedor_producto_criterio proveedor_producto_criterio[]
 
   @@id([id_proveedor, id_producto])
   @@index([id_producto], map: "fk_proveedor_producto_id_producto")
@@ -474,6 +588,7 @@ model usuario {
   parametro                                             parametro[]
   perdida                                               perdida[]
   produccion                                            produccion[]
+  proveedor_producto_criterio                           proveedor_producto_criterio[]
   almacen                                               almacen?       @relation(fields: [id_almacen], references: [id_almacen], map: "fk_usuario_id_almacen")
   rol                                                   rol            @relation(fields: [id_rol], references: [id_rol], map: "fk_usuario_id_rol")
 
